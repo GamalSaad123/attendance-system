@@ -295,6 +295,8 @@ export class PayrollAdjustmentsService {
         waivedDeductions: number;
         leaveDaysDeducted: number;
     }> {
+        this.logger.debug(`📊 Getting approved adjustments for employee ${employeeId}, period/run: ${runOrPeriodId}`);
+
         const adjustments = await this.prisma.payrollAdjustment.findMany({
             where: {
                 employeeId,
@@ -305,6 +307,13 @@ export class PayrollAdjustmentsService {
                 status: { in: ['POSTED'] }, // POSTED = معتمد
             },
         });
+
+        this.logger.debug(`📊 Found ${adjustments.length} adjustments for employee ${employeeId}`);
+        if (adjustments.length > 0) {
+            for (const adj of adjustments) {
+                this.logger.debug(`  📝 Adjustment: type=${adj.adjustmentType}, original=${adj.originalAmount}, adjusted=${adj.adjustedAmount}, value=${adj.value}`);
+            }
+        }
 
         let totalAdditions = 0;
         let totalDeductions = 0;
@@ -609,6 +618,8 @@ export class PayrollAdjustmentsService {
                 totals: { lateDeduction: 0, absenceDeduction: 0, earlyDeduction: 0, total: 0 },
             };
         }
+
+        this.logger.log(`📅 Using period for preview: ${period.id} (${period.month}/${period.year}), status: ${period.status}`);
 
         // 🔧 FIX: Fetch PayrollSettings like PayrollCalculationService does (line 280-282)
         let gracePeriodMinutes = 15; // Default fallback
@@ -1282,6 +1293,9 @@ export class PayrollAdjustmentsService {
                     status: 'DRAFT',
                 },
             });
+            this.logger.log(`📅 Created new period: ${period.id} (${currentMonth}/${currentYear})`);
+        } else {
+            this.logger.log(`📅 Using existing period: ${period.id} (${period.month}/${period.year})`);
         }
 
         const reduction = dto.originalAmount - dto.newAmount;
