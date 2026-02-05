@@ -74,6 +74,26 @@ interface ExpenseCategory {
     requiresReceipt: boolean;
 }
 
+interface CostCenter {
+    id: string;
+    code: string;
+    name: string;
+}
+
+interface Project {
+    id: string;
+    code: string;
+    name: string;
+}
+
+interface AdvanceRequest {
+    id: string;
+    amount: number;
+    remainingAmount: number;
+    purpose: string;
+    status: string;
+}
+
 interface ExpenseClaim {
     id: string;
     amount: number;
@@ -85,6 +105,9 @@ interface ExpenseClaim {
     createdAt: string;
     approvedAmount?: number;
     category?: ExpenseCategory;
+    costCenter?: CostCenter;
+    project?: Project;
+    advance?: AdvanceRequest;
     employee: {
         id: string;
         firstName: string;
@@ -158,9 +181,10 @@ export default function ExpenseClaimsPage() {
         expenseDate: format(new Date(), 'yyyy-MM-dd'),
         merchantName: '',
         invoiceNumber: '',
-        // حقول محاسبية (من Frappe HRMS)
-        costCenter: '',
-        projectName: '',
+        // Relations محاسبية حقيقية
+        costCenterId: '',
+        projectId: '',
+        advanceId: '',
         taxAmount: '',
         taxRate: '',
     });
@@ -177,6 +201,28 @@ export default function ExpenseClaimsPage() {
     const { data: categories = [] } = useQuery({
         queryKey: ['expense-categories'],
         queryFn: () => api.get('/expense-claims/categories') as Promise<ExpenseCategory[]>,
+    });
+
+    // جلب مراكز التكلفة للشركة
+    const { data: costCenters = [] } = useQuery({
+        queryKey: ['cost-centers'],
+        queryFn: () => api.get('/cost-centers') as Promise<CostCenter[]>,
+    });
+
+    // جلب المشاريع
+    const { data: projects = [] } = useQuery({
+        queryKey: ['projects'],
+        queryFn: () => api.get('/projects') as Promise<Project[]>,
+    });
+
+    // جلب السلف المتاحة للموظف (المعتمدة والمتبقي بها رصيد)
+    const { data: myAdvances = [] } = useQuery({
+        queryKey: ['my-advances'],
+        queryFn: async () => {
+            const result = await api.get('/advance-requests/my-requests') as AdvanceRequest[];
+            // فقط السلف المعتمدة والتي لها رصيد متبقي
+            return result.filter(a => a.status === 'APPROVED' && a.remainingAmount > 0);
+        },
     });
 
     const { data: myRequests = [], isLoading: loadingMy } = useQuery({
@@ -228,9 +274,10 @@ export default function ExpenseClaimsPage() {
                 description: `${data.title ? data.title + '\n' : ''}${data.description}${data.merchantName ? '\nالتاجر: ' + data.merchantName : ''}${data.invoiceNumber ? '\nرقم الفاتورة: ' + data.invoiceNumber : ''}`,
                 expenseDate: data.expenseDate,
                 receipts: receiptUrls.length > 0 ? receiptUrls : undefined,
-                // حقول محاسبية (من Frappe HRMS)
-                costCenter: data.costCenter || undefined,
-                projectName: data.projectName || undefined,
+                // Relations محاسبية حقيقية (FK IDs)
+                costCenterId: data.costCenterId || undefined,
+                projectId: data.projectId || undefined,
+                advanceId: data.advanceId || undefined,
                 taxAmount: data.taxAmount ? Number(data.taxAmount) : undefined,
                 taxRate: data.taxRate ? Number(data.taxRate) : undefined,
             });
@@ -247,8 +294,9 @@ export default function ExpenseClaimsPage() {
                 expenseDate: format(new Date(), 'yyyy-MM-dd'),
                 merchantName: '',
                 invoiceNumber: '',
-                costCenter: '',
-                projectName: '',
+                costCenterId: '',
+                projectId: '',
+                advanceId: '',
                 taxAmount: '',
                 taxRate: '',
             });
@@ -635,26 +683,61 @@ export default function ExpenseClaimsPage() {
                             </Typography>
                         </Grid>
 
-                        {/* مركز التكلفة */}
+                        {/* مركز التكلفة - Dropdown */}
                         <Grid item xs={12} md={6}>
-                            <TextField
-                                label="مركز التكلفة"
-                                fullWidth
-                                value={newClaim.costCenter}
-                                onChange={(e) => setNewClaim({ ...newClaim, costCenter: e.target.value })}
-                                placeholder="مثال: CC-101"
-                            />
+                            <FormControl fullWidth>
+                                <InputLabel>مركز التكلفة</InputLabel>
+                                <Select
+                                    value={newClaim.costCenterId}
+                                    label="مركز التكلفة"
+                                    onChange={(e) => setNewClaim({ ...newClaim, costCenterId: e.target.value })}
+                                >
+                                    <MenuItem value="">-- بدون --</MenuItem>
+                                    {costCenters.map((cc) => (
+                                        <MenuItem key={cc.id} value={cc.id}>
+                                            {cc.code} - {cc.name}
+                                        </MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
                         </Grid>
 
-                        {/* المشروع */}
+                        {/* المشروع - Dropdown */}
                         <Grid item xs={12} md={6}>
-                            <TextField
-                                label="اسم المشروع"
-                                fullWidth
-                                value={newClaim.projectName}
-                                onChange={(e) => setNewClaim({ ...newClaim, projectName: e.target.value })}
-                                placeholder="مثال: مشروع التوسعة"
-                            />
+                            <FormControl fullWidth>
+                                <InputLabel>المشروع</InputLabel>
+                                <Select
+                                    value={newClaim.projectId}
+                                    label="المشروع"
+                                    onChange={(e) => setNewClaim({ ...newClaim, projectId: e.target.value })}
+                                >
+                                    <MenuItem value="">-- بدون --</MenuItem>
+                                    {projects.map((proj) => (
+                                        <MenuItem key={proj.id} value={proj.id}>
+                                            {proj.code} - {proj.name}
+                                        </MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
+                        </Grid>
+
+                        {/* السلفة للخصم منها - Dropdown */}
+                        <Grid item xs={12} md={6}>
+                            <FormControl fullWidth>
+                                <InputLabel>خصم من سلفة</InputLabel>
+                                <Select
+                                    value={newClaim.advanceId}
+                                    label="خصم من سلفة"
+                                    onChange={(e) => setNewClaim({ ...newClaim, advanceId: e.target.value })}
+                                >
+                                    <MenuItem value="">-- بدون خصم --</MenuItem>
+                                    {myAdvances.map((adv) => (
+                                        <MenuItem key={adv.id} value={adv.id}>
+                                            {adv.purpose} (متبقي: {adv.remainingAmount.toLocaleString()} ريال)
+                                        </MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
                         </Grid>
 
                         {/* الضريبة */}
