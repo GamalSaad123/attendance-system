@@ -12,6 +12,7 @@ import { PayrollLedgerService } from "./payroll-ledger.service";
 import { FormulaEngineService } from "./services/formula-engine.service";
 import { PermissionsModule } from "../permissions/permissions.module";
 import { SmartPoliciesModule } from "../smart-policies/smart-policies.module";
+import { EmployeeDebtModule } from "../employee-debt/employee-debt.module";
 
 // خدمات الرواتب المتقدمة
 import { BonusService } from "./services/bonus.service";
@@ -31,6 +32,7 @@ import { BonusSchedulerService } from "./services/bonus-scheduler.service";
         EosModule,
         PermissionsModule,
         SmartPoliciesModule,
+        EmployeeDebtModule,
     ],
     controllers: [PayrollCalculationController],
     providers: [

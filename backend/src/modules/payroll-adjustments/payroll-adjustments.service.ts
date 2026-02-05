@@ -1,6 +1,8 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Decimal } from '@prisma/client/runtime/library';
+import { BranchRamadanConfig, getExpectedDailyMinutes } from '../attendance/ramadan.helper';
+
 
 export enum AdjustmentType {
     WAIVE_DEDUCTION = 'WAIVE_DEDUCTION',           // إلغاء خصم
@@ -38,6 +40,135 @@ export class PayrollAdjustmentsService {
     private readonly logger = new Logger(PayrollAdjustmentsService.name);
 
     constructor(private prisma: PrismaService) { }
+
+    /**
+     * ✅ NEW: حساب تواريخ الفترة بناءً على يوم الإقفال من الإعدادات
+     * @param companyId - معرف الشركة
+     * @param month - الشهر (1-12)
+     * @param year - السنة
+     * @returns كائن يحتوي على startDate و endDate
+     */
+    private async calculatePeriodDates(companyId: string, month: number, year: number): Promise<{ startDate: Date; endDate: Date }> {
+        // جلب إعدادات الرواتب للحصول على يوم الإقفال
+        const settings = await this.prisma.payrollSettings.findUnique({
+            where: { companyId },
+            select: { payrollClosingDay: true },
+        });
+
+        const closingDay = settings?.payrollClosingDay || 25; // الافتراضي 25
+
+        // الفترة تبدأ من يوم (closingDay + 1) من الشهر السابق
+        // وتنتهي في يوم closingDay من الشهر الحالي
+        // مثال: إذا closingDay = 25، فترة فبراير: 26 يناير - 25 فبراير
+
+        let startDate: Date;
+        let endDate: Date;
+
+        // ✅ FIX: حساب آخر يوم في الشهر السابق لتجنب التجاوز
+        const prevMonth = month === 1 ? 12 : month - 1;
+        const prevMonthYear = month === 1 ? year - 1 : year;
+        const daysInPrevMonth = new Date(prevMonthYear, prevMonth, 0).getDate(); // آخر يوم في الشهر السابق
+
+        // ✅ FIX: حساب آخر يوم في الشهر الحالي لتجنب التجاوز
+        const daysInCurrentMonth = new Date(year, month, 0).getDate(); // آخر يوم في الشهر الحالي
+
+        // حساب تاريخ البداية (يوم closingDay + 1 من الشهر السابق)
+        // إذا كان closingDay أكبر من أيام الشهر السابق، نستخدم اليوم الأول من الشهر الحالي
+        if (closingDay >= daysInPrevMonth) {
+            // closingDay يساوي أو يتجاوز آخر يوم في الشهر السابق
+            // البداية = أول يوم في الشهر الحالي
+            startDate = new Date(year, month - 1, 1);
+        } else {
+            // البداية = closingDay + 1 من الشهر السابق
+            if (month === 1) {
+                startDate = new Date(year - 1, 11, closingDay + 1); // ديسمبر = 11
+            } else {
+                startDate = new Date(year, month - 2, closingDay + 1);
+            }
+        }
+
+        // حساب تاريخ النهاية (يوم closingDay من الشهر الحالي)
+        // إذا كان closingDay أكبر من أيام الشهر الحالي، نستخدم آخر يوم في الشهر
+        const effectiveClosingDay = Math.min(closingDay, daysInCurrentMonth);
+        endDate = new Date(year, month - 1, effectiveClosingDay);
+
+        this.logger.log(`📅 Calculated period dates for ${month}/${year}: ${startDate.toISOString()} - ${endDate.toISOString()} (closingDay=${closingDay}, effectiveClosingDay=${effectiveClosingDay})`);
+
+        return { startDate, endDate };
+    }
+
+
+    /**
+     * ✅ NEW: إيجاد أو إنشاء الفترة الحالية بناءً على التاريخ الحالي
+     * هذا هو الحل الصحيح: نبحث عن الفترة التي تحتوي على اليوم الحالي ضمن نطاقها
+     * بدلاً من البحث بالشهر الحالي (الذي يكون خاطئاً مع closingDay != آخر الشهر)
+     */
+    private async findOrCreateCurrentPeriod(companyId: string): Promise<any> {
+        const now = new Date();
+
+        // 1. البحث عن الفترة التي تحتوي على اليوم الحالي
+        let period = await this.prisma.payrollPeriod.findFirst({
+            where: {
+                companyId,
+                startDate: { lte: now },
+                endDate: { gte: now },
+            },
+        });
+
+        if (period) {
+            this.logger.log(`📅 Found existing period ${period.month}/${period.year} (${period.startDate.toISOString()} - ${period.endDate.toISOString()})`);
+            return period;
+        }
+
+        // 2. إذا لم نجد فترة، نحسب أي فترة يجب إنشاؤها
+        const settings = await this.prisma.payrollSettings.findUnique({
+            where: { companyId },
+            select: { payrollClosingDay: true },
+        });
+
+        const closingDay = settings?.payrollClosingDay || 25;
+        const currentDay = now.getDate();
+        const currentMonth = now.getMonth() + 1;
+        const currentYear = now.getFullYear();
+
+        // تحديد الشهر الصحيح للفترة
+        // إذا كنا بعد يوم الإقفال، نكون في فترة الشهر التالي
+        // إذا كنا قبل أو في يوم الإقفال، نكون في فترة الشهر الحالي
+        let periodMonth: number;
+        let periodYear: number;
+
+        if (currentDay > closingDay) {
+            // بعد يوم الإقفال: نكون في فترة الشهر التالي
+            periodMonth = currentMonth === 12 ? 1 : currentMonth + 1;
+            periodYear = currentMonth === 12 ? currentYear + 1 : currentYear;
+        } else {
+            // قبل أو في يوم الإقفال: نكون في فترة الشهر الحالي
+            periodMonth = currentMonth;
+            periodYear = currentYear;
+        }
+
+        this.logger.log(`📅 No existing period found. Creating period for ${periodMonth}/${periodYear} (today=${currentDay}, closingDay=${closingDay})`);
+
+        // 3. حساب التواريخ الصحيحة للفترة
+        const { startDate, endDate } = await this.calculatePeriodDates(companyId, periodMonth, periodYear);
+
+        // 4. إنشاء الفترة
+        period = await this.prisma.payrollPeriod.create({
+            data: {
+                companyId,
+                month: periodMonth,
+                year: periodYear,
+                startDate,
+                endDate,
+                status: 'DRAFT',
+            },
+        });
+
+        this.logger.log(`📅 Created new period: ${period.id} (${periodMonth}/${periodYear})`);
+        return period;
+    }
+
+
 
     /**
      * إنشاء تسوية جديدة
@@ -294,8 +425,12 @@ export class PayrollAdjustmentsService {
         netAdjustment: number;
         waivedDeductions: number;
         leaveDaysDeducted: number;
+        // ✅ NEW: القيم المعدلة المباشرة للاستبدال
+        adjustedLate: number | null;
+        adjustedAbsence: number | null;
+        adjustedEarly: number | null;
     }> {
-        this.logger.debug(`📊 Getting approved adjustments for employee ${employeeId}, period/run: ${runOrPeriodId}`);
+        this.logger.log(`📊 Getting approved adjustments for employee ${employeeId}, period/run: ${runOrPeriodId}`);
 
         const adjustments = await this.prisma.payrollAdjustment.findMany({
             where: {
@@ -308,10 +443,10 @@ export class PayrollAdjustmentsService {
             },
         });
 
-        this.logger.debug(`📊 Found ${adjustments.length} adjustments for employee ${employeeId}`);
+        this.logger.log(`📊 Found ${adjustments.length} adjustments for employee ${employeeId}`);
         if (adjustments.length > 0) {
             for (const adj of adjustments) {
-                this.logger.debug(`  📝 Adjustment: type=${adj.adjustmentType}, original=${adj.originalAmount}, adjusted=${adj.adjustedAmount}, value=${adj.value}`);
+                this.logger.log(`  📝 Adjustment: type=${adj.adjustmentType}, original=${adj.originalAmount}, adjusted=${adj.adjustedAmount}, value=${adj.value}`);
             }
         }
 
@@ -319,6 +454,10 @@ export class PayrollAdjustmentsService {
         let totalDeductions = 0;
         let waivedDeductions = 0;
         let leaveDaysDeducted = 0;
+        // ✅ NEW: تتبع القيم المعدلة لكل نوع خصم
+        let adjustedLate: number | null = null;
+        let adjustedAbsence: number | null = null;
+        let adjustedEarly: number | null = null;
 
         for (const adj of adjustments) {
             // 🔧 FIX: تحويل Decimal إلى Number لضمان الحساب الصحيح
@@ -329,9 +468,16 @@ export class PayrollAdjustmentsService {
 
             switch (adj.adjustmentType) {
                 case 'WAIVE_DEDUCTION':
-                    // 🔧 FIX: التمييز بين الإلغاء الكامل والتعديل الجزئي
-                    // إذا adjustedAmount > 0، معناه تعديل جزئي (الفرق = originalAmount - adjustedAmount)
-                    // إذا adjustedAmount = 0، معناه إلغاء كامل (الفرق = originalAmount)
+                    // ✅ FIX: تخزين القيمة المعدلة للاستبدال المباشر حسب نوع الخصم
+                    const deductionType = (adj as any).originalDeductionType;
+                    if (deductionType === 'LATE_DEDUCTION') {
+                        adjustedLate = adjustedAmt;
+                    } else if (deductionType === 'ABSENCE_DEDUCTION') {
+                        adjustedAbsence = adjustedAmt;
+                    } else if (deductionType === 'EARLY_DEPARTURE') {
+                        adjustedEarly = adjustedAmt;
+                    }
+                    // حساب المبلغ الملغي للعرض
                     const waivedAmt = adjustedAmt > 0 ? (originalAmt - adjustedAmt) : originalAmt;
                     waivedDeductions += waivedAmt;
                     totalAdditions += waivedAmt;
@@ -357,6 +503,10 @@ export class PayrollAdjustmentsService {
             netAdjustment: totalAdditions - totalDeductions,
             waivedDeductions,
             leaveDaysDeducted,
+            // ✅ NEW: القيم المعدلة للاستبدال المباشر
+            adjustedLate,
+            adjustedAbsence,
+            adjustedEarly,
         };
     }
 
@@ -405,35 +555,12 @@ export class PayrollAdjustmentsService {
             throw new NotFoundException('الموظف غير موجود');
         }
 
-        // تحديد الفترة الحالية
+        // ✅ FIX: استخدام الدالة الجديدة للعثور على الفترة الصحيحة
+        // بدلاً من البحث بالشهر (الذي يكون خاطئاً مع closingDay != آخر الشهر)
         const now = new Date();
-        const currentMonth = now.getMonth() + 1;
-        const currentYear = now.getFullYear();
+        const period = await this.findOrCreateCurrentPeriod(companyId);
 
-        // 1. البحث عن أو إنشاء PayrollPeriod
-        let period = await this.prisma.payrollPeriod.findFirst({
-            where: {
-                companyId,
-                month: currentMonth,
-                year: currentYear,
-            },
-        });
 
-        if (!period) {
-            this.logger.log(`📅 Creating new PayrollPeriod for ${currentYear}-${currentMonth}`);
-            const startDate = new Date(currentYear, currentMonth - 1, 1);
-            const endDate = new Date(currentYear, currentMonth, 0);
-            period = await this.prisma.payrollPeriod.create({
-                data: {
-                    companyId,
-                    month: currentMonth,
-                    year: currentYear,
-                    startDate,
-                    endDate,
-                    status: 'DRAFT',
-                },
-            });
-        }
 
         this.logger.log(`🔗 Linking adjustment for period ${period.id}`);
         // 3. إنشاء التسوية
@@ -473,9 +600,10 @@ export class PayrollAdjustmentsService {
             return {
                 success: true,
                 adjustment: fullAdjustment,
-                message: `تم إنشاء ${dto.type === 'DEDUCTION' ? 'الخصم' : 'المكافأة'} بنجاح وسيظهر في مسيّر ${currentMonth}/${currentYear}`,
-                payrollPeriod: `${currentMonth}/${currentYear}`,
+                message: `تم إنشاء ${dto.type === 'DEDUCTION' ? 'الخصم' : 'المكافأة'} بنجاح وسيظهر في مسيّر ${period.month}/${period.year}`,
+                payrollPeriod: `${period.month}/${period.year}`,
             };
+
         } catch (error: any) {
             this.logger.error(`❌ Failed to create adjustment: ${error.message}`);
             throw new BadRequestException(`فشل إنشاء التسوية: ${error.message}`);
@@ -514,27 +642,26 @@ export class PayrollAdjustmentsService {
      */
     async getCurrentPeriodStats(companyId: string) {
         const now = new Date();
-        const currentMonth = now.getMonth() + 1;
-        const currentYear = now.getFullYear();
 
-        // البحث عن الفترة
+        // ✅ FIX: البحث عن الفترة بناءً على التاريخ الحالي
         const period = await this.prisma.payrollPeriod.findFirst({
             where: {
                 companyId,
-                month: currentMonth,
-                year: currentYear,
+                startDate: { lte: now },
+                endDate: { gte: now },
             },
         });
 
         if (!period) {
             return {
-                period: `${currentMonth}/${currentYear}`,
+                period: 'لا توجد فترة حالية',
                 pendingCount: 0,
                 approvedCount: 0,
                 totalAdditions: 0,
                 totalDeductions: 0,
             };
         }
+
 
         // البحث عن الـ Run
         const payrollRun = await this.prisma.payrollRun.findFirst({
@@ -546,7 +673,7 @@ export class PayrollAdjustmentsService {
 
         if (!payrollRun) {
             return {
-                period: `${currentMonth}/${currentYear}`,
+                period: `${period.month}/${period.year}`,
                 pendingCount: 0,
                 approvedCount: 0,
                 totalAdditions: 0,
@@ -577,12 +704,13 @@ export class PayrollAdjustmentsService {
         }
 
         return {
-            period: `${currentMonth}/${currentYear}`,
+            period: `${period.month}/${period.year}`,
             pendingCount,
             approvedCount,
             totalAdditions,
             totalDeductions,
         };
+
     }
 
     /**
@@ -615,7 +743,8 @@ export class PayrollAdjustmentsService {
             return {
                 period: null,
                 employees: [],
-                totals: { lateDeduction: 0, absenceDeduction: 0, earlyDeduction: 0, total: 0 },
+                totals: { lateDeduction: 0, absenceDeduction: 0, earlyDeduction: 0, sickLeaveDeduction: 0, total: 0 },
+                holidays: [], // ✅ إضافة قائمة العطلات
             };
         }
 
@@ -624,25 +753,87 @@ export class PayrollAdjustmentsService {
         // 🔧 FIX: Fetch PayrollSettings like PayrollCalculationService does (line 280-282)
         let gracePeriodMinutes = 15; // Default fallback
         let lateDeductionMethod = 'PER_MINUTE'; // Default fallback
+        let absenceDeductionMethod = 'DAILY_RATE'; // ✅ NEW: طريقة خصم الغياب
+        let absenceProgressiveRate = 1.0; // ✅ NEW: معدل الخصم التصاعدي
         let enableAttendancePenalty = true;
         let lateThresholdMinutes = 120; // Default threshold for DAILY_RATE method
+        let companyDefaultWorkingDays = '0,1,2,3,4'; // ✅ Default from company settings
+        let unpaidLeaveCalcBase = 'FIXED_30_DAYS'; // ✅ FIX: Default - same as payroll-calculation.service.ts
+        // ✅ NEW: إعدادات الانصراف المبكر
+        let enableEarlyDeparturePenalty = false;
+        let earlyDepartureDeductionMethod = 'PER_MINUTE';
+        let earlyDepartureThresholdMinutes = 120;
+        // ✅ FIX: إعدادات إضافية مفقودة
+        let dailyWorkingHours = 8;
+        let enableCumulativeLateDeduction = false;
+        let lateCountForDayDeduction = 3;
+        let maxDeductionPercent = 50;
+        // ✅ NEW: إعدادات الإجازة المرضية
+        let enableSickLeaveDeduction = true;
+        let sickLeaveFullPayDays = 30;
+        let sickLeavePartialPayDays = 60;
+        let sickLeavePartialPayPercent = 75;
 
         try {
             const companySettings = await (this.prisma as any).payrollSettings.findUnique({
                 where: { companyId },
             });
 
+
             if (companySettings) {
                 gracePeriodMinutes = companySettings.gracePeriodMinutes ?? 15;
                 lateDeductionMethod = companySettings.lateDeductionMethod ?? 'PER_MINUTE';
                 enableAttendancePenalty = companySettings.enableAttendancePenalty ?? true;
                 lateThresholdMinutes = companySettings.lateThresholdMinutes ?? 120;
-                this.logger.log(`📋 Loaded PayrollSettings: gracePeriod=${gracePeriodMinutes}, method=${lateDeductionMethod}, enabled=${enableAttendancePenalty}, threshold=${lateThresholdMinutes}`);
+                // ✅ قراءة أيام العمل الافتراضية من إعدادات الشركة
+                if (companySettings.weeklyWorkingDays) {
+                    // Convert number to string format (e.g., 5 -> '0,1,2,3,4')
+                    // ⚠️ NOTE: 6-day mapping assumes MENA region (Friday off): Sun-Thu + Sat
+                    // For different regions (e.g., Mon-Sat), configure Branch.workingDays string
+                    const numDays = companySettings.weeklyWorkingDays;
+                    if (numDays === 5) companyDefaultWorkingDays = '0,1,2,3,4'; // Sun-Thu (Friday & Saturday off)
+                    else if (numDays === 6) companyDefaultWorkingDays = '0,1,2,3,4,6'; // Sun-Thu + Sat (Friday off)
+                    else companyDefaultWorkingDays = '0,1,2,3,4,5,6'; // All 7 days
+                }
+                this.logger.log(`📋 Loaded PayrollSettings: gracePeriod=${gracePeriodMinutes}, lateMethod=${lateDeductionMethod}, absenceMethod=${absenceDeductionMethod}, enabled=${enableAttendancePenalty}, threshold=${lateThresholdMinutes}, defaultWorkingDays=${companyDefaultWorkingDays}`);
+                // ✅ FIX: قراءة طريقة حساب الأجر اليومي لتتوافق مع payroll-calculation.service.ts
+                unpaidLeaveCalcBase = companySettings.unpaidLeaveCalcBase || 'FIXED_30_DAYS';
+                absenceDeductionMethod = companySettings.absenceDeductionMethod || 'DAILY_RATE';
+                absenceProgressiveRate = Number(companySettings.absenceProgressiveRate || 1.0);
+                // ✅ NEW: قراءة إعدادات الانصراف المبكر
+                enableEarlyDeparturePenalty = companySettings.enableEarlyDeparturePenalty ?? false;
+                earlyDepartureDeductionMethod = companySettings.earlyDepartureDeductionMethod || 'PER_MINUTE';
+                // ✅ FIX: قراءة الإعدادات المفقودة
+                dailyWorkingHours = Number(companySettings.dailyWorkingHours || 8);
+                enableCumulativeLateDeduction = companySettings.enableCumulativeLateDeduction ?? false;
+                lateCountForDayDeduction = companySettings.lateCountForDayDeduction ?? 3;
+                maxDeductionPercent = companySettings.maxDeductionPercent ?? 50;
+                earlyDepartureThresholdMinutes = companySettings.earlyDepartureThresholdMinutes ?? 120;
+                // ✅ NEW: قراءة إعدادات الإجازة المرضية
+                enableSickLeaveDeduction = companySettings.enableSickLeaveDeduction ?? true;
+                sickLeaveFullPayDays = companySettings.sickLeaveFullPayDays ?? 30;
+                sickLeavePartialPayDays = companySettings.sickLeavePartialPayDays ?? 60;
+                sickLeavePartialPayPercent = companySettings.sickLeavePartialPayPercent ?? 75;
             } else {
                 this.logger.warn(`⚠️ No PayrollSettings found for company ${companyId}, using defaults`);
             }
         } catch (e) {
             this.logger.warn(`⚠️ Error fetching PayrollSettings: ${e.message}, using defaults`);
+        }
+
+        // ✅ جلب العطلات الرسمية خلال هذه الفترة
+        const publicHolidays = await this.prisma.holiday.findMany({
+            where: {
+                companyId,
+                date: {
+                    gte: period.startDate,
+                    lte: period.endDate,
+                },
+            },
+        });
+        const holidayDates = new Set<string>();
+        for (const h of publicHolidays) {
+            holidayDates.add(new Date(h.date).toDateString());
         }
 
 
@@ -661,41 +852,61 @@ export class PayrollAdjustmentsService {
                 lastName: true,
                 employeeCode: true,
                 salary: true,
+                hireDate: true, // ✅ FIX: لحساب Pro-rata
+                workingDays: true, // ✅ FIX: أيام عمل خاصة بالموظف (أعلى أولوية)
+
                 // ✅ FIX: جلب الراتب الأساسي من employee_salary_assignments
                 salaryAssignments: {
                     where: { isActive: true },
                     take: 1,
                     select: { baseSalary: true },
                 },
-                // ✅ FIX: جلب إعدادات أيام العمل من الفرع
+                // ✅ FIX: جلب أيام العمل من القسم (يأتي قبل الفرع في الأولوية)
+                department: {
+                    select: {
+                        workingDays: true,
+                    },
+                },
+                // ✅ FIX: جلب إعدادات أيام العمل ورمضان من الفرع
                 branch: {
-                    select: { workingDays: true },
+                    select: {
+                        workingDays: true,
+                        // ✅ FIX: حقول رمضان - كانت مفقودة!
+                        ramadanModeEnabled: true,
+                        ramadanWorkHours: true,
+                        ramadanWorkStartTime: true,
+                        ramadanWorkEndTime: true,
+                        workStartTime: true,
+                        workEndTime: true,
+                    },
                 },
             },
         });
 
         const attendanceDeductions: any[] = [];
-        let totalLate = 0, totalAbsence = 0, totalEarly = 0;
+        let totalLate = 0, totalAbsence = 0, totalEarly = 0, totalSickLeave = 0;
 
         // حساب أيام العمل في الفترة بناءً على إعدادات الفرع
-        // ✅ FIX: استخدام إعدادات أيام العمل من الفرع بدل الجمعة فقط
-        const getWorkingDaysForEmployee = (startDate: Date, endDate: Date, branchWorkingDays: string | null): Date[] => {
+        // ✅ FIX: استخدام إعدادات أيام العمل من الفرع، وإذا مش موجود من إعدادات الشركة
+        // ✅ FIX: إضافة parameter للتحكم في استخدام effectiveEnd أم endDate الكامل
+        const getWorkingDaysForEmployee = (startDate: Date, endDate: Date, branchWorkingDays: string | null, useEffectiveEnd: boolean = true): Date[] => {
             const days: Date[] = [];
             const current = new Date(startDate);
             const end = new Date(endDate);
-            // التأكد من عدم تجاوز اليوم الحالي
             const today = new Date();
-            today.setHours(23, 59, 59, 999);
-            const effectiveEnd = end > today ? today : end;
+            today.setHours(23, 59, 59, 999); // نهاية اليوم الحالي
 
-            // ✅ تحليل أيام العمل من الإعدادات (مثال: '0,1,2,3,4' = أحد-خميس)
-            // إذا مش موجود، افتراضي = كل الأيام ما عدا الجمعة (5)
+            // ✅ FIX: للغياب نستخدم effectiveEnd، لحساب dailyRate نستخدم endDate الكامل
+            const effectiveEnd = useEffectiveEnd ? (end <= today ? end : today) : end;
+
+            // ✅ تحليل أيام العمل: أولاً من الفرع، ثانياً من إعدادات الشركة
             let workingDayNumbers: number[];
             if (branchWorkingDays && branchWorkingDays.includes(',')) {
+                // استخدام إعدادات الفرع
                 workingDayNumbers = branchWorkingDays.split(',').map(Number);
             } else {
-                // Default: Saturday-Thursday (0-4, 6) - Friday only off
-                workingDayNumbers = [0, 1, 2, 3, 4, 6];
+                // ✅ FIX: استخدام إعدادات الشركة (companyDefaultWorkingDays) بدل قيمة ثابتة
+                workingDayNumbers = companyDefaultWorkingDays.split(',').map(Number);
             }
 
             while (current <= effectiveEnd) {
@@ -724,10 +935,18 @@ export class PayrollAdjustmentsService {
                 },
             });
 
+            // ✅ FIX: حساب Pro-rata Factor للموظفين المُعيّنين في منتصف الشهر (مبكراً قبل حساب أيام العمل)
+            let effectiveStartDate = period.startDate;
+            const hireDate = (emp as any).hireDate ? new Date((emp as any).hireDate) : null;
+            if (hireDate && hireDate > period.startDate) {
+                effectiveStartDate = hireDate;
+            }
+
             // جلب طلبات الإجازة المعتمدة للفترة
             const approvedLeaves = await this.prisma.leaveRequest.findMany({
                 where: {
                     userId: emp.id,
+                    companyId, // ✅ FIX: إضافة companyId للأمان
                     status: 'APPROVED',
                     OR: [
                         {
@@ -738,9 +957,11 @@ export class PayrollAdjustmentsService {
                 },
             });
 
-            // تحويل سجلات الحضور لـ Set من التواريخ
+            // تحويل سجلات الحضور لـ Set من التواريخ (فقط الأيام التي فيها حضور أو تأخير أو عمل في عطلة)
             const attendanceDates = new Set(
-                attendances.map(a => new Date(a.date).toDateString())
+                attendances
+                    .filter(a => a.status === 'PRESENT' || a.status === 'LATE' || a.status === 'HOLIDAY' || a.status === 'ON_DUTY')
+                    .map(a => new Date(a.date).toDateString())
             );
 
             // تحويل أيام الإجازة لـ Set من التواريخ
@@ -759,15 +980,35 @@ export class PayrollAdjustmentsService {
             let realAbsentDays = 0;
             const absentDates: string[] = [];
             // ✅ FIX: حساب أيام العمل لكل موظف حسب فرعه
-            const branchWorkingDays = (emp as any).branch?.workingDays || null;
-            const workingDays = getWorkingDaysForEmployee(period.startDate, period.endDate, branchWorkingDays);
-            this.logger.debug(`📅 Employee ${emp.id}: workingDays=${workingDays.length}, branchSettings=${branchWorkingDays}`);
+            // ⚠️ CRITICAL FIX: نستخدم effectiveStartDate للموظفين المُعيّنين في منتصف الشهر
+
+            // ✅ CRITICAL FIX: لا نحسب غياب للأيام المستقبلية (مثل PayrollCalculationService سطر 451-455)
+            // لو المعاينة تحصل يوم 15 والفترة تنتهي يوم 30، لا نحسب غياب للأيام 16-30
+            const today = new Date();
+            today.setHours(23, 59, 59, 999);
+            const effectiveEndDate = period.endDate <= today ? period.endDate : today;
+
+            // ✅ FIX: استخدام تسلسل الأولوية: الموظف → القسم → الفرع → الشركة (مثل PayrollCalculationService سطر 657)
+            const effectiveWorkingDays = (emp as any).workingDays || (emp as any).department?.workingDays || (emp as any).branch?.workingDays || null;
+            const workingDays = getWorkingDaysForEmployee(effectiveStartDate, effectiveEndDate, effectiveWorkingDays);
+            this.logger.debug(`📅 Employee ${emp.id}: workingDays=${workingDays.length}, source=${(emp as any).workingDays ? 'employee' : (emp as any).department?.workingDays ? 'department' : (emp as any).branch?.workingDays ? 'branch' : 'company'}, effectiveStart=${effectiveStartDate.toISOString()}, effectiveEnd=${effectiveEndDate.toISOString()}`);
+
+
             for (const workDay of workingDays) {
                 const dateStr = workDay.toDateString();
-                if (!attendanceDates.has(dateStr) && !leaveDates.has(dateStr)) {
+                // الغياب = يوم عمل && (ليس فيه حضور) && (ليس فيه إجازة معتمدة) && (ليس عطلة رسمية)
+                if (!attendanceDates.has(dateStr) && !leaveDates.has(dateStr) && !holidayDates.has(dateStr)) {
                     realAbsentDays++;
                     absentDates.push(dateStr);
                 }
+            }
+
+            // 🔍 DEBUG: Log calculation details for first 3 employees
+            if (attendanceDeductions.length < 3) {
+                this.logger.debug(`🔍 PREVIEW_DEBUG: Employee ${emp.firstName} ${emp.lastName}`);
+                this.logger.debug(`   - workingDays: ${workingDays.length}, attendanceDates: ${attendanceDates.size}, leaveDates: ${leaveDates.size}`);
+                this.logger.debug(`   - realAbsentDays: ${realAbsentDays}, absentDates: ${absentDates.slice(0, 5).join(', ')}...`);
+                this.logger.debug(`   - baseSalary: ${Number((emp as any).salaryAssignments?.[0]?.baseSalary || emp.salary || 0)}`);
             }
 
             // حساب التأخير والخروج المبكر من السجلات الموجودة
@@ -780,8 +1021,60 @@ export class PayrollAdjustmentsService {
             // حساب الخصومات مع تطبيق فترة السماح وإعدادات الشركة
             // ✅ FIX: استخدام baseSalary من employee_salary_assignments بدل emp.salary
             const empBaseSalary = Number((emp as any).salaryAssignments?.[0]?.baseSalary || emp.salary || 0);
-            const dailyRate = empBaseSalary / 30; // ✅ FIXED_30 days per Saudi Labor Law
-            const hourlyRate = dailyRate / 8;
+
+            // ✅ FIX: حساب Pro-rata Factor للموظفين المُعيّنين في منتصف الشهر
+            // هذا مهم جداً: موظف عُيّن يوم 15 يجب ألا يُحسب له غياب قبل تاريخ تعيينه
+            let proRataFactor = 1.0;
+            // ⚠️ effectiveStartDate و hireDate معرّفين أعلاه في سطر 932
+            if (hireDate && hireDate > period.startDate) {
+                // حساب نسبة الفترة الفعلية
+                const totalDays = Math.ceil((period.endDate.getTime() - period.startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                const effectiveDays = Math.ceil((period.endDate.getTime() - hireDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                proRataFactor = Math.max(0, Math.min(1, effectiveDays / totalDays));
+                this.logger.debug(`📊 Pro-rata for ${emp.firstName}: hired ${hireDate.toISOString()}, factor=${proRataFactor.toFixed(2)}`);
+            }
+
+
+            // ✅ FIX: حساب الأجر اليومي بناءً على إعدادات الشركة لتتوافق مع payroll-calculation.service.ts
+            // ⚠️ CRITICAL: dailyRate يُحسب دائماً على الفترة الكاملة (مثل PayrollCalculationService سطر 806-807)
+            // Pro-rata يأثر فقط على عدد أيام العمل المتوقعة، وليس على المعدل اليومي!
+            let daysInPeriodForRate = 30; // Default
+            switch (unpaidLeaveCalcBase) {
+                case 'CALENDAR_DAYS': {
+                    // الفترة الكاملة من بداية الشهر للنهاية
+                    const diffTime = period.endDate.getTime() - period.startDate.getTime();
+                    daysInPeriodForRate = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+                    break;
+                }
+                case 'ACTUAL_WORKING_DAYS': {
+                    // أيام العمل في الفترة الكاملة (مش الفعلية للموظف)
+                    const fullPeriodWorkingDays = getWorkingDaysForEmployee(period.startDate, period.endDate, effectiveWorkingDays, false);
+                    daysInPeriodForRate = fullPeriodWorkingDays.length;
+                    break;
+                }
+                case 'FIXED_30_DAYS':
+                default:
+                    daysInPeriodForRate = 30;
+            }
+            // ✅ FIXED: dailyRate ثابت لكل الموظفين (لا يتأثر بـ proRataFactor)
+            const dailyRate = empBaseSalary / daysInPeriodForRate;
+
+
+            // ✅ NEW: حساب معدل الساعة مع مراعاة رمضان
+            // حسب نظام العمل السعودي المادة 99: ساعات العمل في رمضان 6 ساعات
+            const branch = emp.branch as any;
+            const branchConfig: BranchRamadanConfig = {
+                ramadanModeEnabled: branch?.ramadanModeEnabled ?? false,
+                ramadanWorkHours: branch?.ramadanWorkHours ?? 6,
+                ramadanWorkStartTime: branch?.ramadanWorkStartTime ?? null,
+                ramadanWorkEndTime: branch?.ramadanWorkEndTime ?? null,
+                workStartTime: branch?.workStartTime ?? '09:00',
+                workEndTime: branch?.workEndTime ?? '17:00',
+            };
+            const expectedDailyMinutes = getExpectedDailyMinutes(branchConfig);
+            const effectiveWorkingHours = expectedDailyMinutes / 60; // 6 hours in Ramadan, 8 otherwise
+            const hourlyRate = dailyRate / effectiveWorkingHours; // ✅ FIX: استخدام ساعات العمل الفعلية (رمضان أو عادي)
+
 
             // 🔧 FIX: Apply grace period like PayrollCalculationService (line 800)
             const effectiveLateMinutes = Math.max(0, lateMinutes - gracePeriodMinutes);
@@ -809,17 +1102,180 @@ export class PayrollAdjustmentsService {
                 }
             }
 
-            const absenceDeduction = Math.round(realAbsentDays * dailyRate * 100) / 100;
-            const earlyDeduction = Math.round((earlyMinutes / 60) * hourlyRate * 100) / 100;
-            const grossDeduction = lateDeduction + absenceDeduction + earlyDeduction;
+            // ✅ FIX: الخصم التراكمي للتأخير (مثل PayrollCalculationService سطر 898-913)
+            // إذا تأخر الموظف X مرة = خصم يوم كامل
+            if (enableCumulativeLateDeduction && enableAttendancePenalty) {
+                // ✅ FIX: lateCount يعد كل الأيام اللي فيها تأخير (مثل PayrollCalculationService سطر 503)
+                // لاحظ: يعد التأخير إذا كان lateMinutes > 0 بغض النظر عن gracePeriodMinutes
+                const lateCount = attendances.filter((a: any) => (a.lateMinutes || 0) > 0).length;
+
+                if (lateCount >= lateCountForDayDeduction) {
+                    const fullDaysDeduction = Math.floor(lateCount / lateCountForDayDeduction);
+                    const cumulativeLateDeduction = Math.round(fullDaysDeduction * dailyRate * 100) / 100;
+                    // نأخذ الأكبر: التراكمي أو العادي
+                    if (cumulativeLateDeduction > lateDeduction) {
+                        lateDeduction = cumulativeLateDeduction;
+                    }
+                }
+            }
+
+            // حساب خصم الغياب بناءً على الطريقة المعتمدة
+            let absenceDeduction = 0;
+            if (enableAttendancePenalty && realAbsentDays > 0) {
+                switch (absenceDeductionMethod) {
+                    case 'DAILY_RATE':
+                        absenceDeduction = Math.round(realAbsentDays * dailyRate * 100) / 100;
+                        break;
+                    case 'HALF_DAY':
+                        absenceDeduction = Math.round(realAbsentDays * (dailyRate / 2) * 100) / 100;
+                        break;
+                    case 'PROGRESSIVE':
+                        // n*(n+1)/2 * rate
+                        const progressiveDays = (realAbsentDays * (realAbsentDays + 1) / 2) * absenceProgressiveRate;
+                        absenceDeduction = Math.round(progressiveDays * dailyRate * 100) / 100;
+                        break;
+                    default:
+                        absenceDeduction = Math.round(realAbsentDays * dailyRate * 100) / 100;
+                }
+            }
+
+            // ✅ NEW: حساب خصم الانصراف المبكر بناءً على طريقة الحساب (مثل التأخير)
+            let earlyDeduction = 0;
+            if (enableEarlyDeparturePenalty && enableAttendancePenalty && earlyMinutes > 0) {
+                switch (earlyDepartureDeductionMethod) {
+                    case 'PER_MINUTE':
+                        // خصم بالدقيقة (تحويل الدقائق لساعات ثم ضرب بالمعدل)
+                        earlyDeduction = Math.round((earlyMinutes / 60) * hourlyRate * 100) / 100;
+                        break;
+                    case 'PER_HOUR':
+                        // خصم بالساعة (تقريب لأعلى للساعة الكاملة)
+                        const earlyHours = Math.ceil(earlyMinutes / 60);
+                        earlyDeduction = Math.round(earlyHours * hourlyRate * 100) / 100;
+                        break;
+                    case 'DAILY_RATE':
+                        // خصم يوم كامل لكل يوم تجاوز فيه الانصراف المبكر الحد المحدد
+                        const earlyDaysCount = attendances.filter((a: any) =>
+                            ((a as any).earlyDepartureMinutes || 0) >= earlyDepartureThresholdMinutes
+                        ).length;
+                        earlyDeduction = Math.round(earlyDaysCount * dailyRate * 100) / 100;
+                        break;
+                    default:
+                        earlyDeduction = Math.round((earlyMinutes / 60) * hourlyRate * 100) / 100;
+                }
+            }
+
+            // ✅ NEW: حساب خصم الإجازة المرضية (حسب نظام العمل السعودي المادة 117)
+            let sickLeaveDeduction = 0;
+            let sickLeaveDetails: { fullPayDays: number; partialPayDays: number; unpaidDays: number } | null = null;
+
+            if (enableSickLeaveDeduction) {
+                try {
+                    // جلب نوع الإجازة المرضية
+                    const sickLeaveType = await this.prisma.leaveTypeConfig.findFirst({
+                        where: { companyId, code: 'SICK' },
+                        select: { id: true }
+                    });
+
+                    if (sickLeaveType) {
+                        // جلب الإجازات المرضية المعتمدة في هذه الفترة
+                        const sickLeaves = await this.prisma.leaveRequest.findMany({
+                            where: {
+                                userId: emp.id,
+                                companyId,
+                                status: 'APPROVED',
+                                startDate: { lte: period.endDate },
+                                endDate: { gte: period.startDate },
+                                leaveTypeConfigId: sickLeaveType.id
+                            }
+                        });
+
+                        if (sickLeaves.length > 0) {
+                            // حساب أيام المرضية في هذه الفترة
+                            let sickDaysInPeriod = 0;
+                            for (const leave of sickLeaves) {
+                                const leaveStart = new Date(Math.max(period.startDate.getTime(), new Date(leave.startDate).getTime()));
+                                const leaveEnd = new Date(Math.min(period.endDate.getTime(), new Date(leave.endDate).getTime()));
+                                const days = Math.floor((leaveEnd.getTime() - leaveStart.getTime()) / (24 * 60 * 60 * 1000)) + 1;
+                                sickDaysInPeriod += days;
+                            }
+
+                            // جلب إجمالي أيام المرضية من بداية السنة
+                            const yearStart = new Date(period.startDate.getFullYear(), 0, 1);
+                            const totalSickLeavesThisYear = await this.prisma.leaveRequest.findMany({
+                                where: {
+                                    userId: emp.id,
+                                    companyId,
+                                    status: 'APPROVED',
+                                    startDate: { gte: yearStart, lte: period.endDate },
+                                    leaveTypeConfigId: sickLeaveType.id
+                                }
+                            });
+
+                            let totalSickDaysThisYear = 0;
+                            for (const leave of totalSickLeavesThisYear) {
+                                const leaveStart = new Date(Math.max(yearStart.getTime(), new Date(leave.startDate).getTime()));
+                                const leaveEnd = new Date(Math.min(period.endDate.getTime(), new Date(leave.endDate).getTime()));
+                                totalSickDaysThisYear += Math.floor((leaveEnd.getTime() - leaveStart.getTime()) / (24 * 60 * 60 * 1000)) + 1;
+                            }
+
+                            // حساب الخصم التدريجي حسب المادة 117 من نظام العمل
+                            let fullPayCount = 0;
+                            let partialPayCount = 0;
+                            let unpaidCount = 0;
+                            let deductionAmount = 0;
+
+                            const previousSickDays = totalSickDaysThisYear - sickDaysInPeriod;
+                            for (let i = 0; i < sickDaysInPeriod; i++) {
+                                const dayNumber = previousSickDays + i + 1;
+
+                                if (dayNumber <= sickLeaveFullPayDays) {
+                                    // أول 30 يوم: راتب كامل (0% خصم)
+                                    fullPayCount++;
+                                } else if (dayNumber <= sickLeaveFullPayDays + sickLeavePartialPayDays) {
+                                    // 31-90: راتب جزئي (خصم 25%)
+                                    partialPayCount++;
+                                    deductionAmount += dailyRate * ((100 - sickLeavePartialPayPercent) / 100);
+                                } else {
+                                    // بعد 90 يوم: بدون راتب (100% خصم)
+                                    unpaidCount++;
+                                    deductionAmount += dailyRate;
+                                }
+                            }
+
+                            sickLeaveDeduction = Math.round(deductionAmount * 100) / 100;
+                            sickLeaveDetails = {
+                                fullPayDays: fullPayCount,
+                                partialPayDays: partialPayCount,
+                                unpaidDays: unpaidCount
+                            };
+                        }
+                    }
+                } catch (e) {
+                    this.logger.warn(`⚠️ Error calculating sick leave for ${emp.id}: ${e.message}`);
+                }
+            }
+
+            const grossDeduction = lateDeduction + absenceDeduction + earlyDeduction + sickLeaveDeduction;
+
 
             // ✅ FIX: جلب التعديلات المعتمدة لهذا الموظف
             const approvedAdjs = await this.getApprovedAdjustmentsTotal(emp.id, period.id);
             const waivedAmount = approvedAdjs.waivedDeductions || 0;
             const leaveDaysUsed = approvedAdjs.leaveDaysDeducted || 0;
 
-            // ✅ حساب الخصم الفعلي بعد طرح التعديلات
-            const totalDeduction = Math.max(0, grossDeduction - waivedAmount);
+            // ✅ NEW: استخدام القيم المعدلة مباشرة إذا وجدت
+            const finalLateDeduction = approvedAdjs.adjustedLate !== null ? approvedAdjs.adjustedLate : lateDeduction;
+            const finalAbsenceDeduction = approvedAdjs.adjustedAbsence !== null ? approvedAdjs.adjustedAbsence : absenceDeduction;
+            const finalEarlyDeduction = approvedAdjs.adjustedEarly !== null ? approvedAdjs.adjustedEarly : earlyDeduction;
+
+            // 🔍 DEBUG: Print adjustment details
+            if (waivedAmount > 0 || approvedAdjs.adjustedAbsence !== null) {
+                this.logger.log(`✅ Employee ${emp.firstName} ${emp.lastName}: calculated absence=${absenceDeduction}, adjustedAbsence=${approvedAdjs.adjustedAbsence}, final=${finalAbsenceDeduction}`);
+            }
+
+            // ✅ حساب الخصم الفعلي بالقيم المعدلة
+            // ✅ FIX: إضافة sickLeaveDeduction للخصم الإجمالي
+            const totalDeduction = finalLateDeduction + finalAbsenceDeduction + finalEarlyDeduction + sickLeaveDeduction;
 
             if (grossDeduction > 0) { // ✅ نعرض حتى لو الخصم الصافي = 0 بعد التعديل
                 attendanceDeductions.push({
@@ -827,23 +1283,102 @@ export class PayrollAdjustmentsService {
                     employeeName: `${emp.firstName} ${emp.lastName}`,
                     employeeCode: emp.employeeCode,
                     lateMinutes,
-                    lateDeduction,
+                    lateDeduction: finalLateDeduction, // ✅ القيمة المعدلة
                     absentDays: realAbsentDays,
                     absentDates, // قائمة تواريخ الغياب للتوضيح
-                    absenceDeduction,
+                    absenceDeduction: finalAbsenceDeduction, // ✅ القيمة المعدلة
                     earlyMinutes,
-                    earlyDeduction,
+                    earlyDeduction: finalEarlyDeduction, // ✅ القيمة المعدلة
                     grossDeduction, // ✅ إجمالي الخصم قبل التعديل
                     waivedAmount,   // ✅ المبلغ الملغي
                     leaveDaysUsed,  // ✅ أيام الإجازة المخصومة
                     totalDeduction, // ✅ الخصم الصافي بعد التعديل
                     status: totalDeduction === 0 ? 'ADJUSTED' : 'PENDING_APPROVAL',
+                    // ✅ NEW: تفاصيل حساب الغياب لتوضيح سبب الاختلاف
+                    breakdown: {
+                        workingDaysSource: (emp as any).workingDays ? 'الموظف' : (emp as any).department?.workingDays ? 'القسم' : (emp.branch as any)?.workingDays ? 'الفرع' : 'إعدادات الشركة',
+                        workingDaysInPeriod: workingDays.length,
+                        attendanceRecordsCount: attendances.length,
+                        approvedLeavesCount: approvedLeaves.length,
+                        holidaysInPeriod: Array.from(holidayDates).filter(d =>
+                            new Date(d) >= period.startDate && new Date(d) <= period.endDate
+                        ).length,
+                        calculation: `${workingDays.length} أيام عمل - ${attendanceDates.size} حضور - ${leaveDates.size} إجازات = ${realAbsentDays} غياب`,
+                    },
+                    // ✅ FIX: تحذير إذا تجاوز الخصم الحد الأقصى
+                    cappedWarning: grossDeduction > (empBaseSalary * maxDeductionPercent / 100)
+                        ? `⚠️ تجاوز الحد الأقصى ${maxDeductionPercent}% - سيُرحّل ${Math.round((grossDeduction - (empBaseSalary * maxDeductionPercent / 100)) * 100) / 100} ريال`
+                        : null,
+                    // ✅ NEW: خصم الإجازة المرضية
+                    sickLeaveDeduction,
+                    sickLeaveDetails,
                 });
 
-                totalLate += Math.max(0, lateDeduction - (waivedAmount > 0 ? Math.min(waivedAmount, lateDeduction) : 0));
-                totalAbsence += Math.max(0, absenceDeduction - Math.max(0, waivedAmount - lateDeduction));
-                totalEarly += earlyDeduction;
+
+
+                totalLate += finalLateDeduction;
+                totalAbsence += finalAbsenceDeduction;
+                totalEarly += finalEarlyDeduction;
+                totalSickLeave += sickLeaveDeduction; // ✅ FIX
             }
+        }
+
+        // ✅ NEW: جلب الديون المُرحّلة من الشهور السابقة
+        let deferredDebts: any[] = [];
+        let totalDeferredDebts = 0;
+        try {
+            const debts = await this.prisma.employeeDebtLedger.findMany({
+                where: {
+                    companyId,
+                    // ✅ FIX: جلب الديون التي لها رصيد متبقي > 0 (لم تُسدد بالكامل)
+                    remainingBalance: { gt: 0 },
+                },
+                include: {
+                    employee: {
+                        select: {
+                            id: true,
+                            firstName: true,
+                            lastName: true,
+                            employeeCode: true,
+                        },
+                    },
+                    period: {
+                        select: {
+                            month: true,
+                            year: true,
+                        },
+                    },
+                },
+                orderBy: { createdAt: 'desc' },
+            });
+
+            deferredDebts = debts.map((debt: any) => {
+                // ✅ FIX: استخدام الحقول الصحيحة من schema
+                const original = Number(debt.originalAmount);
+                const remaining = Number(debt.remainingBalance);
+                const paid = original - remaining;
+                totalDeferredDebts += remaining;
+                return {
+                    employeeId: debt.employee?.id,
+                    employeeName: `${debt.employee?.firstName} ${debt.employee?.lastName}`,
+                    employeeCode: debt.employee?.employeeCode,
+                    debtId: debt.id,
+                    sourceType: debt.sourceType,
+                    sourceTypeLabel: this.getDebtSourceLabel(debt.sourceType),
+                    originalAmount: original,
+                    paidAmount: paid,
+                    remainingAmount: remaining,
+                    description: debt.reason || debt.notes,
+                    createdAt: debt.createdAt,
+                    sourceMonth: debt.period?.month,
+                    sourceYear: debt.period?.year,
+                    status: debt.status,
+                };
+            });
+
+            this.logger.log(`📊 Found ${deferredDebts.length} deferred debts with remaining balance, totaling ${totalDeferredDebts} SAR`);
+        } catch (e) {
+            this.logger.warn(`⚠️ Error fetching deferred debts: ${e.message}`);
         }
 
         return {
@@ -859,9 +1394,37 @@ export class PayrollAdjustmentsService {
                 lateDeduction: totalLate,
                 absenceDeduction: totalAbsence,
                 earlyDeduction: totalEarly,
-                total: totalLate + totalAbsence + totalEarly,
+                sickLeaveDeduction: totalSickLeave, // ✅ FIX: إضافة خصم الإجازة المرضية للمجموع
+                total: totalLate + totalAbsence + totalEarly + totalSickLeave,
+            },
+            // ✅ NEW: الديون المُرحّلة من الشهور السابقة
+            deferredDebts,
+            deferredDebtsTotals: {
+                count: deferredDebts.length,
+                total: totalDeferredDebts,
+            },
+            // ✅ NEW: العطلات الرسمية المكتشفة
+            publicHolidays: publicHolidays.map(h => ({ name: h.name, date: h.date })),
+            // ✅ NEW: إعدادات الانصراف المبكر
+            settings: {
+                enableEarlyDeparturePenalty,
+                earlyDepartureDeductionMethod,
             },
         };
+    }
+
+    /**
+     * 🏷️ Helper: ترجمة نوع مصدر الدين
+     */
+    private getDebtSourceLabel(sourceType: string): string {
+        const labels: Record<string, string> = {
+            'PAYROLL_NEGATIVE_BALANCE': 'رصيد سالب من الراتب',
+            'PAYROLL_CAPPED_DEDUCTION': 'خصم مؤجل (تجاوز الحد)',
+            'ADVANCE_OVERPAYMENT': 'فائض سلفة',
+            'LOAN': 'قرض',
+            'MANUAL': 'إدخال يدوي',
+        };
+        return labels[sourceType] || sourceType;
     }
 
     /**
@@ -891,15 +1454,15 @@ export class PayrollAdjustmentsService {
             };
         }
 
-        // جلب السلف النشطة التي عليها أقساط مستحقة
-        const advances = await this.prisma.advance.findMany({
+        // جلب السلف المعتمدة مع المدفوعات
+        // ✅ FIX: remainingAmount لا يوجد في schema، نحسبها من المدفوعات
+        const advances = await this.prisma.advanceRequest.findMany({
             where: {
                 companyId,
                 status: 'APPROVED',
-                remainingAmount: { gt: 0 },
             },
             include: {
-                employee: {
+                user: {
                     select: {
                         id: true,
                         firstName: true,
@@ -907,20 +1470,35 @@ export class PayrollAdjustmentsService {
                         employeeCode: true,
                     },
                 },
+                payments: {
+                    select: {
+                        amount: true,
+                    },
+                },
             },
         });
 
-        const advanceDeductions = advances.map((adv: any) => ({
-            employeeId: adv.employee?.id,
-            employeeName: `${adv.employee?.firstName} ${adv.employee?.lastName}`,
-            employeeCode: adv.employee?.employeeCode,
-            advanceId: adv.id,
-            advanceCode: adv.code || `ADV-${adv.id.slice(0, 8)}`,
-            originalAmount: Number(adv.amount),
-            remainingAmount: Number(adv.remainingAmount),
-            monthlyInstallment: Number(adv.monthlyInstallment || adv.installmentAmount || 0),
-            status: 'PENDING_APPROVAL',
-        }));
+        // ✅ FIX: حساب المبلغ المتبقي وتصفية السلف التي لها رصيد
+        const advanceDeductions = advances
+            .map((adv: any) => {
+                const totalPaid = adv.payments?.reduce((sum: number, p: any) => sum + Number(p.amount), 0) || 0;
+                const approvedAmount = Number(adv.approvedAmount || adv.amount);
+                const remaining = approvedAmount - totalPaid;
+                const monthlyDeduction = Number(adv.approvedMonthlyDeduction || adv.monthlyDeduction || 0);
+
+                return {
+                    employeeId: adv.user?.id,
+                    employeeName: `${adv.user?.firstName} ${adv.user?.lastName}`,
+                    employeeCode: adv.user?.employeeCode,
+                    advanceId: adv.id,
+                    advanceCode: `ADV-${adv.id.slice(0, 8)}`,
+                    originalAmount: approvedAmount,
+                    remainingAmount: remaining,
+                    monthlyInstallment: monthlyDeduction,
+                    status: 'PENDING_APPROVAL',
+                };
+            })
+            .filter((adv: any) => adv.remainingAmount > 0); // فقط السلف التي عليها رصيد
 
         const totalInstallments = advanceDeductions.reduce(
             (sum: number, a: any) => sum + a.monthlyInstallment,
@@ -972,6 +1550,35 @@ export class PayrollAdjustmentsService {
         const startDate = new Date(period.startDate);
         const endDate = new Date(period.endDate);
 
+        // ✅ FIX: جلب إعدادات الشركة لحساب الأجر اليومي
+        let unpaidLeaveCalcBase = 'FIXED_30_DAYS';
+        let defaultWorkingDays = 22;
+        try {
+            const companySettings = await this.prisma.payrollSettings.findUnique({
+                where: { companyId },
+            });
+            if (companySettings) {
+                unpaidLeaveCalcBase = (companySettings as any).unpaidLeaveCalcBase || 'FIXED_30_DAYS';
+                defaultWorkingDays = (companySettings as any).defaultWorkingDaysPerMonth || 22;
+            }
+        } catch (e) {
+            this.logger.warn(`⚠️ Error fetching PayrollSettings for leave preview: ${(e as any).message}`);
+        }
+
+        // ✅ حساب أيام الفترة بناءً على الإعدادات
+        let daysInPeriod = 30;
+        switch (unpaidLeaveCalcBase) {
+            case 'CALENDAR_DAYS':
+                daysInPeriod = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                break;
+            case 'ACTUAL_WORKING_DAYS':
+                daysInPeriod = defaultWorkingDays;
+                break;
+            case 'FIXED_30_DAYS':
+            default:
+                daysInPeriod = 30;
+        }
+
         // جلب الإجازات المعتمدة في هذه الفترة
         const leaves = await this.prisma.leaveRequest.findMany({
             where: {
@@ -1003,7 +1610,8 @@ export class PayrollAdjustmentsService {
             if (!user) continue;
 
             const baseSalary = Number(user.salary || 0);
-            const dailyRate = baseSalary / 30;
+            // ✅ FIX: استخدام daysInPeriod المحسوب بدل 30 الثابتة
+            const dailyRate = baseSalary / daysInPeriod;
 
             const sickUnpaid = Number((leave as any).unpaidDays || 0);
             const sickPartial = Number((leave as any).partialPayDays || 0);
@@ -1193,27 +1801,13 @@ export class PayrollAdjustmentsService {
 
         // جلب أو إنشاء الفترة الحالية
         const now = new Date();
-        const currentMonth = now.getMonth() + 1;
-        const currentYear = now.getFullYear();
 
+        // ✅ FIX: استخدام findOrCreateCurrentPeriod() كـ fallback بدلاً من البحث بالشهر
         let period = dto.periodId
             ? await this.prisma.payrollPeriod.findFirst({ where: { id: dto.periodId, companyId } })
-            : await this.prisma.payrollPeriod.findFirst({
-                where: { companyId, month: currentMonth, year: currentYear },
-            });
+            : await this.findOrCreateCurrentPeriod(companyId);
 
-        if (!period) {
-            period = await this.prisma.payrollPeriod.create({
-                data: {
-                    companyId,
-                    month: currentMonth,
-                    year: currentYear,
-                    startDate: new Date(currentYear, currentMonth - 1, 1),
-                    endDate: new Date(currentYear, currentMonth, 0),
-                    status: 'DRAFT',
-                },
-            });
-        }
+
 
         // إنشاء التسوية (إلغاء كامل للخصم)
         const adjustment = await this.prisma.payrollAdjustment.create({
@@ -1272,31 +1866,16 @@ export class PayrollAdjustmentsService {
             throw new NotFoundException('الموظف غير موجود');
         }
 
-        const now = new Date();
-        const currentMonth = now.getMonth() + 1;
-        const currentYear = now.getFullYear();
 
+        const now = new Date();
+
+        // ✅ FIX: استخدام findOrCreateCurrentPeriod() كـ fallback بدلاً من البحث بالشهر
         let period = dto.periodId
             ? await this.prisma.payrollPeriod.findFirst({ where: { id: dto.periodId, companyId } })
-            : await this.prisma.payrollPeriod.findFirst({
-                where: { companyId, month: currentMonth, year: currentYear },
-            });
+            : await this.findOrCreateCurrentPeriod(companyId);
 
-        if (!period) {
-            period = await this.prisma.payrollPeriod.create({
-                data: {
-                    companyId,
-                    month: currentMonth,
-                    year: currentYear,
-                    startDate: new Date(currentYear, currentMonth - 1, 1),
-                    endDate: new Date(currentYear, currentMonth, 0),
-                    status: 'DRAFT',
-                },
-            });
-            this.logger.log(`📅 Created new period: ${period.id} (${currentMonth}/${currentYear})`);
-        } else {
-            this.logger.log(`📅 Using existing period: ${period.id} (${period.month}/${period.year})`);
-        }
+        this.logger.log(`📅 Using period: ${period.id} (${period.month}/${period.year})`);
+
 
         const reduction = dto.originalAmount - dto.newAmount;
 
@@ -1362,27 +1941,13 @@ export class PayrollAdjustmentsService {
         }
 
         const now = new Date();
-        const currentMonth = now.getMonth() + 1;
-        const currentYear = now.getFullYear();
 
+        // ✅ FIX: استخدام findOrCreateCurrentPeriod() كـ fallback بدلاً من البحث بالشهر
         let period = dto.periodId
             ? await this.prisma.payrollPeriod.findFirst({ where: { id: dto.periodId, companyId } })
-            : await this.prisma.payrollPeriod.findFirst({
-                where: { companyId, month: currentMonth, year: currentYear },
-            });
+            : await this.findOrCreateCurrentPeriod(companyId);
 
-        if (!period) {
-            period = await this.prisma.payrollPeriod.create({
-                data: {
-                    companyId,
-                    month: currentMonth,
-                    year: currentYear,
-                    startDate: new Date(currentYear, currentMonth - 1, 1),
-                    endDate: new Date(currentYear, currentMonth, 0),
-                    status: 'DRAFT',
-                },
-            });
-        }
+
 
         // Transaction: إنشاء التسوية + خصم الإجازات
         const result = await this.prisma.$transaction(async (tx) => {

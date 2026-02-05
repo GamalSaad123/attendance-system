@@ -9,6 +9,9 @@ import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/home/presentation/pages/home_page.dart';
 import '../../features/home/presentation/pages/main_layout.dart';
 import '../../features/home/presentation/pages/pending_requests_page.dart';
+import '../../features/home/presentation/pages/access_denied_page.dart';
+import '../services/permissions_service.dart';
+import 'route_guard.dart';
 import '../../features/attendance/presentation/pages/attendance_history_page.dart';
 import '../../features/attendance/presentation/pages/monthly_stats_page.dart';
 import '../../features/leaves/presentation/pages/leaves_page.dart';
@@ -47,6 +50,12 @@ import '../../features/social_feed/presentation/pages/social_feed_page.dart';
 import '../../features/social_feed/presentation/pages/post_detail_page.dart';
 import '../../features/social_feed/data/models/post_model.dart';
 import '../../features/payslips/presentation/pages/payslips_page.dart';
+import '../../features/bank_accounts/presentation/pages/my_bank_accounts_page.dart';
+import '../../features/debts/presentation/pages/my_debts_page.dart';
+import '../../features/contracts/presentation/pages/my_contracts_page.dart';
+import '../../features/eos/presentation/pages/eos_terminations_page.dart';
+import '../../features/eos/presentation/pages/eos_calculate_page.dart';
+import '../../features/eos/presentation/pages/eos_termination_details_page.dart';
 
 class AppRouter {
   static final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -111,6 +120,11 @@ class AppRouter {
         path: '/forgot-password',
         name: 'forgot-password',
         builder: (context, state) => const ForgotPasswordPage(),
+      ),
+      GoRoute(
+        path: '/access-denied',
+        name: 'access-denied',
+        builder: (context, state) => const AccessDeniedPage(),
       ),
 
       // Main shell with bottom navigation
@@ -232,6 +246,12 @@ class AppRouter {
           GoRoute(
             path: '/disciplinary',
             name: 'disciplinary',
+            redirect: (context, state) => RouteGuard.checkAuthorization(
+              authState: context.read<AuthBloc>().state,
+              permissionsService: getPermissionsService(),
+              requiredPermissions: ['DISC_VIEW_ALL', 'DISC_HR_REVIEW'],
+              requiredRoles: ['ADMIN', 'HR'],
+            ),
             builder: (context, state) => const DisciplinaryListPage(),
             routes: [
               GoRoute(
@@ -345,6 +365,55 @@ class AppRouter {
             path: '/my-payslips',
             name: 'my-payslips',
             builder: (context, state) => const PayslipsPage(),
+          ),
+          // Bank Accounts route
+          GoRoute(
+            path: '/my-bank-accounts',
+            name: 'my-bank-accounts',
+            builder: (context, state) => const MyBankAccountsPage(),
+          ),
+          // Debts route
+          GoRoute(
+            path: '/my-debts',
+            name: 'my-debts',
+            builder: (context, state) => const MyDebtsPage(),
+          ),
+          // Contracts route
+          GoRoute(
+            path: '/my-contracts',
+            name: 'my-contracts',
+            builder: (context, state) => const MyContractsPage(),
+          ),
+          // EOS - End of Service routes (HR/Admin)
+          GoRoute(
+            path: '/eos',
+            name: 'eos-terminations',
+            redirect: (context, state) => RouteGuard.checkAuthorization(
+              authState: context.read<AuthBloc>().state,
+              permissionsService: getPermissionsService(),
+              requiredRoles: ['ADMIN', 'HR'],
+            ),
+            builder: (context, state) => const EosTerminationsPage(),
+            routes: [
+              GoRoute(
+                path: 'calculate',
+                name: 'eos-calculate',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) {
+                  final userId = state.uri.queryParameters['userId'];
+                  return EosCalculatePage(preselectedUserId: userId);
+                },
+              ),
+              GoRoute(
+                path: 'details/:id',
+                name: 'eos-details',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) {
+                  final id = state.pathParameters['id']!;
+                  return EosTerminationDetailsPage(terminationId: id);
+                },
+              ),
+            ],
           ),
         ],
       ),

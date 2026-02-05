@@ -32,7 +32,16 @@ export class BankAccountsService {
         return { isValid: true };
     }
 
-    async create(dto: CreateBankAccountDto) {
+    async create(dto: CreateBankAccountDto, companyId: string) {
+        // 🔒 Security: Verify user belongs to this company
+        const user = await this.prisma.user.findFirst({
+            where: { id: dto.userId, companyId },
+            select: { id: true }
+        });
+        if (!user) {
+            throw new NotFoundException('الموظف غير موجود');
+        }
+
         // التحقق من صحة IBAN
         const cleanIBAN = dto.iban.replace(/\s/g, '').toUpperCase();
         const validation = this.validateSaudiIBAN(cleanIBAN);
@@ -91,7 +100,18 @@ export class BankAccountsService {
         });
     }
 
-    async findByUser(userId: string) {
+    async findByUser(userId: string, companyId?: string) {
+        // 🔒 Security: If companyId provided, verify user belongs to company
+        if (companyId) {
+            const userExists = await this.prisma.user.findFirst({
+                where: { id: userId, companyId },
+                select: { id: true }
+            });
+            if (!userExists) {
+                throw new NotFoundException('الموظف غير موجود');
+            }
+        }
+
         return this.prisma.employeeBankAccount.findMany({
             where: { userId },
             orderBy: { isPrimary: 'desc' }
@@ -104,12 +124,23 @@ export class BankAccountsService {
         });
     }
 
-    async remove(id: string) {
+    async remove(id: string, companyId: string) {
+        // 🔒 Security: Verify account belongs to this company
+        const account = await this.prisma.employeeBankAccount.findFirst({
+            where: { id, user: { companyId } },
+            select: { id: true }
+        });
+        if (!account) throw new NotFoundException('الحساب غير موجود');
+
         return this.prisma.employeeBankAccount.delete({ where: { id } });
     }
 
-    async setPrimary(id: string) {
-        const account = await this.prisma.employeeBankAccount.findUnique({ where: { id } });
+    async setPrimary(id: string, companyId: string) {
+        // 🔒 Security: Verify account belongs to this company
+        const account = await this.prisma.employeeBankAccount.findFirst({
+            where: { id, user: { companyId } },
+            select: { id: true, userId: true }
+        });
         if (!account) throw new NotFoundException('الحساب غير موجود');
 
         return this.prisma.$transaction(async (tx) => {
@@ -125,8 +156,12 @@ export class BankAccountsService {
         });
     }
 
-    async verify(id: string, verifiedBy: string) {
-        const account = await this.prisma.employeeBankAccount.findUnique({ where: { id } });
+    async verify(id: string, companyId: string, verifiedBy: string) {
+        // 🔒 Security: Verify account belongs to this company
+        const account = await this.prisma.employeeBankAccount.findFirst({
+            where: { id, user: { companyId } },
+            select: { id: true }
+        });
         if (!account) throw new NotFoundException('الحساب غير موجود');
 
         return this.prisma.employeeBankAccount.update({
@@ -139,7 +174,14 @@ export class BankAccountsService {
         });
     }
 
-    async unverify(id: string) {
+    async unverify(id: string, companyId: string) {
+        // 🔒 Security: Verify account belongs to this company
+        const account = await this.prisma.employeeBankAccount.findFirst({
+            where: { id, user: { companyId } },
+            select: { id: true }
+        });
+        if (!account) throw new NotFoundException('الحساب غير موجود');
+
         return this.prisma.employeeBankAccount.update({
             where: { id },
             data: {

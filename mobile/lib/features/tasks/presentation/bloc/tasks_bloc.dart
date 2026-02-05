@@ -45,6 +45,38 @@ class AddTaskComment extends TasksEvent {
   List<Object?> get props => [taskId, content];
 }
 
+class UpdateTaskProgress extends TasksEvent {
+  final String taskId;
+  final double progress;
+
+  const UpdateTaskProgress(this.taskId, this.progress);
+
+  @override
+  List<Object?> get props => [taskId, progress];
+}
+
+class ToggleChecklistItem extends TasksEvent {
+  final String taskId;
+  final String itemId;
+  final bool isCompleted;
+
+  const ToggleChecklistItem(this.taskId, this.itemId, this.isCompleted);
+
+  @override
+  List<Object?> get props => [taskId, itemId, isCompleted];
+}
+
+class AddChecklist extends TasksEvent {
+  final String taskId;
+  final String title;
+
+  const AddChecklist(this.taskId, this.title);
+
+  @override
+  List<Object?> get props => [taskId, title];
+}
+
+
 // ============ STATES ============
 
 abstract class TasksState extends Equatable {
@@ -126,6 +158,9 @@ class TasksBloc extends Bloc<TasksEvent, TasksState> {
     on<LoadTaskDetails>(_onLoadTaskDetails);
     on<UpdateTaskStatus>(_onUpdateTaskStatus);
     on<AddTaskComment>(_onAddTaskComment);
+    on<UpdateTaskProgress>(_onUpdateTaskProgress);
+    on<ToggleChecklistItem>(_onToggleChecklistItem);
+    on<AddChecklist>(_onAddChecklist);
   }
 
   Future<void> _onLoadMyTasks(
@@ -179,6 +214,19 @@ class TasksBloc extends Bloc<TasksEvent, TasksState> {
     }
   }
 
+  Future<void> _onUpdateTaskProgress(
+    UpdateTaskProgress event,
+    Emitter<TasksState> emit,
+  ) async {
+    emit(TaskUpdating());
+    try {
+      final task = await _repository.updateTaskProgress(event.taskId, event.progress);
+      emit(TaskUpdated(task, 'تم تحديث نسبة الإنجاز بنجاح'));
+    } catch (e) {
+      emit(TasksError('حدث خطأ أثناء تحديث نسبة الإنجاز. يرجى المحاولة مرة أخرى.'));
+    }
+  }
+
   Future<void> _onAddTaskComment(
     AddTaskComment event,
     Emitter<TasksState> emit,
@@ -190,6 +238,34 @@ class TasksBloc extends Bloc<TasksEvent, TasksState> {
       emit(TaskDetailLoaded(task));
     } catch (e) {
       emit(TasksError('حدث خطأ أثناء إضافة التعليق. يرجى المحاولة مرة أخرى.'));
+    }
+  }
+
+  Future<void> _onToggleChecklistItem(
+    ToggleChecklistItem event,
+    Emitter<TasksState> emit,
+  ) async {
+    try {
+      await _repository.toggleChecklistItem(event.itemId, event.isCompleted);
+      // Reload task details to reflect the change
+      final task = await _repository.getTaskById(event.taskId);
+      emit(TaskDetailLoaded(task));
+    } catch (e) {
+      emit(TasksError('حدث خطأ أثناء تحديث عنصر القائمة. يرجى المحاولة مرة أخرى.'));
+    }
+  }
+
+  Future<void> _onAddChecklist(
+    AddChecklist event,
+    Emitter<TasksState> emit,
+  ) async {
+    try {
+      await _repository.addChecklist(event.taskId, event.title);
+      // Reload task details to reflect the new checklist
+      final task = await _repository.getTaskById(event.taskId);
+      emit(TaskDetailLoaded(task));
+    } catch (e) {
+      emit(TasksError('حدث خطأ أثناء إضافة القائمة. يرجى المحاولة مرة أخرى.'));
     }
   }
 }

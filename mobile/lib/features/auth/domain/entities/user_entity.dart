@@ -60,6 +60,9 @@ class UserEntity extends Equatable {
         usedLeaveDays,
         remainingLeaveDays,
       ];
+
+  @override
+  String toString() => 'UserEntity(id: $id, role: $role, status: $status, email: ***, phone: ***)';
 }
 
 class BranchEntity extends Equatable {

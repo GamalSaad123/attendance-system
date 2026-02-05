@@ -1,8 +1,44 @@
 import 'package:dartz/dartz.dart';
 import '../../../../core/error/failures.dart';
+import '../../../../core/security/attendance_security_helper.dart';
 import '../entities/attendance_entity.dart';
 
+/// واجهة مستودع الحضور
+/// تدعم النظام الأمني الكامل مع 15 حقل
 abstract class AttendanceRepository {
+  /// تسجيل الحضور مع بيانات الأمان الكاملة
+  /// يستخدم AttendanceSecurityPayload للإرسال الآمن
+  Future<Either<Failure, CheckInResult>> checkInSecure({
+    required AttendanceSecurityPayload securityPayload,
+  });
+
+  /// تسجيل الانصراف مع بيانات الأمان الكاملة
+  Future<Either<Failure, CheckOutResult>> checkOutSecure({
+    required AttendanceSecurityPayload securityPayload,
+    String? notes,
+  });
+
+  /// جلب حضور اليوم
+  Future<Either<Failure, TodayAttendanceResult>> getTodayAttendance();
+
+  /// جلب سجل الحضور
+  Future<Either<Failure, AttendanceHistoryResult>> getAttendanceHistory({
+    DateTime? startDate,
+    DateTime? endDate,
+    String? status,
+    int page = 1,
+    int limit = 30,
+  });
+
+  /// جلب إحصائيات الشهر
+  Future<Either<Failure, MonthlyStatsResult>> getMonthlyStats({
+    required int year,
+    required int month,
+  });
+
+  // === Legacy Methods (Backward Compatible) ===
+
+  @Deprecated('Use checkInSecure with AttendanceSecurityPayload instead')
   Future<Either<Failure, CheckInResult>> checkIn({
     required double latitude,
     required double longitude,
@@ -12,6 +48,7 @@ abstract class AttendanceRepository {
     String? faceImage,
   });
 
+  @Deprecated('Use checkOutSecure with AttendanceSecurityPayload instead')
   Future<Either<Failure, CheckOutResult>> checkOut({
     required double latitude,
     required double longitude,
@@ -20,21 +57,6 @@ abstract class AttendanceRepository {
     String? notes,
     List<double>? faceEmbedding,
     String? faceImage,
-  });
-
-  Future<Either<Failure, TodayAttendanceResult>> getTodayAttendance();
-
-  Future<Either<Failure, AttendanceHistoryResult>> getAttendanceHistory({
-    DateTime? startDate,
-    DateTime? endDate,
-    String? status,
-    int page = 1,
-    int limit = 30,
-  });
-
-  Future<Either<Failure, MonthlyStatsResult>> getMonthlyStats({
-    required int year,
-    required int month,
   });
 }
 
@@ -69,10 +91,12 @@ class CheckOutResult {
 class TodayAttendanceResult {
   final AttendanceEntity? attendance;
   final WorkSchedule workSchedule;
+  final bool faceRegistered;
 
   TodayAttendanceResult({
     this.attendance,
     required this.workSchedule,
+    this.faceRegistered = false,
   });
 }
 
@@ -117,4 +141,3 @@ class MonthlyStatsResult {
     required this.attendances,
   });
 }
-

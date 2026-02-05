@@ -53,6 +53,11 @@ class StorageService {
     await _secureStorage.delete(key: _userDataKey);
   }
 
+  Future<void> clearAuthData() async {
+    await clearTokens();
+    await clearUserData();
+  }
+
   Future<void> clearAll() async {
     await _secureStorage.deleteAll();
   }
@@ -86,13 +91,13 @@ class StorageService {
     return _prefs.getBool(_rememberMeKey) ?? false;
   }
 
-  // Last Email
+  // Last Email (Moved to Secure Storage for PII Protection)
   Future<void> setLastEmail(String email) async {
-    await _prefs.setString(_lastEmailKey, email);
+    await _secureStorage.write(key: _lastEmailKey, value: email);
   }
 
-  String? getLastEmail() {
-    return _prefs.getString(_lastEmailKey);
+  Future<String?> getLastEmail() async {
+    return await _secureStorage.read(key: _lastEmailKey);
   }
 
   // Generic methods

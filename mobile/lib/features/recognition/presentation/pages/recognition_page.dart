@@ -35,7 +35,7 @@ class _RecognitionPageState extends ConsumerState<RecognitionPage> with SingleTi
     setState(() => _loading = true);
     try {
       final apiClient = getIt<ApiClient>();
-      final response = await apiClient.dio.get('/recognition/my-recognitions');
+      final response = await apiClient.getMyRecognitions();
       if (response.statusCode == 200) {
         final data = response.data;
         setState(() {
@@ -141,7 +141,7 @@ class _RecognitionPageState extends ConsumerState<RecognitionPage> with SingleTi
                   onSubmitted: (value) async {
                     try {
                       final apiClient = getIt<ApiClient>();
-                      final response = await apiClient.dio.get('/users/search', queryParameters: {'q': value});
+                      final response = await apiClient.searchUsers(value);
                       if (response.statusCode == 200) {
                         final users = response.data['data'] ?? [];
                         if (users.isNotEmpty) {
@@ -192,7 +192,7 @@ class _RecognitionPageState extends ConsumerState<RecognitionPage> with SingleTi
                   : () async {
                       try {
                         final apiClient = getIt<ApiClient>();
-                        await apiClient.dio.post('/recognition', data: {
+                        await apiClient.createRecognition({
                           'recipientId': selectedUserId,
                           'type': selectedType,
                           'message': messageController.text,

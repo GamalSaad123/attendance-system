@@ -55,8 +55,12 @@ export class BranchesController {
   @Get(':id')
   @ApiOperation({ summary: 'بيانات فرع محدد' })
   @ApiResponse({ status: 200, description: 'بيانات الفرع' })
-  async findBranchById(@Param('id') id: string) {
-    return this.branchesService.findBranchById(id);
+  async findBranchById(
+    @Param('id') id: string,
+    @CurrentUser('companyId') companyId: string,
+  ) {
+    // 🔒 Security: Pass companyId to verify branch belongs to same company
+    return this.branchesService.findBranchById(id, companyId);
   }
 
   @Patch(':id')
@@ -75,8 +79,12 @@ export class BranchesController {
   @Roles('ADMIN')
   @ApiOperation({ summary: 'حذف فرع' })
   @ApiResponse({ status: 200, description: 'تم الحذف بنجاح' })
-  async deleteBranch(@Param('id') id: string) {
-    return this.branchesService.deleteBranch(id);
+  async deleteBranch(
+    @Param('id') id: string,
+    @CurrentUser('companyId') companyId: string,
+  ) {
+    // 🔒 Security: Pass companyId to verify branch belongs to same company
+    return this.branchesService.deleteBranch(id, companyId);
   }
 
   @Patch(':id/toggle-status')
@@ -109,8 +117,10 @@ export class BranchesController {
   async updateBranchSchedule(
     @Param('id') id: string,
     @Body() updateScheduleDto: UpdateScheduleDto,
+    @CurrentUser('companyId') companyId: string,
   ) {
-    return this.branchesService.updateBranchSchedule(id, updateScheduleDto.schedules);
+    // 🔒 Security: Pass companyId to verify branch belongs to same company
+    return this.branchesService.updateBranchSchedule(id, updateScheduleDto.schedules, companyId);
   }
 
   // ============ Department Endpoints ============
@@ -143,16 +153,22 @@ export class BranchesController {
   async updateDepartment(
     @Param('id') id: string,
     @Body() updateData: Partial<CreateDepartmentDto>,
+    @CurrentUser('companyId') companyId: string,
   ) {
-    return this.branchesService.updateDepartment(id, updateData);
+    // 🔒 Security: Pass companyId to verify department belongs to same company
+    return this.branchesService.updateDepartment(id, updateData, companyId);
   }
 
   @Delete('departments/:id')
   @Roles('ADMIN')
   @ApiOperation({ summary: 'حذف قسم' })
   @ApiResponse({ status: 200, description: 'تم الحذف بنجاح' })
-  async deleteDepartment(@Param('id') id: string) {
-    return this.branchesService.deleteDepartment(id);
+  async deleteDepartment(
+    @Param('id') id: string,
+    @CurrentUser('companyId') companyId: string,
+  ) {
+    // 🔒 Security: Pass companyId to verify department belongs to same company
+    return this.branchesService.deleteDepartment(id, companyId);
   }
 }
 

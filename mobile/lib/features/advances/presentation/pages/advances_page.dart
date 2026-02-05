@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/widgets/premium_widgets.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/di/injection.dart';
@@ -25,9 +26,10 @@ class _AdvancesPageState extends State<AdvancesPage> {
   Future<void> _loadAdvances() async {
     try {
       final apiClient = getIt<ApiClient>();
-      final response = await apiClient.dio.get('/advances/my');
+      final response = await apiClient.getMyAdvances();
       setState(() {
-        _advances = response.data as List<dynamic>;
+        final data = response.data;
+        _advances = data is List ? data : (data['data'] ?? []);
         _isLoading = false;
       });
     } catch (e) {
@@ -70,6 +72,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.primaryColor,
       appBar: AppBar(
         title: const Text('السلف'),
         actions: [
@@ -88,39 +91,39 @@ class _AdvancesPageState extends State<AdvancesPage> {
         label: const Text('طلب سلفة'),
         backgroundColor: AppTheme.primaryColor,
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _advances.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.account_balance_wallet_outlined, size: 80, color: Colors.grey[400]),
-                      const SizedBox(height: 16),
-                      Text('لا توجد طلبات سلف', style: TextStyle(fontSize: 18, color: Colors.grey[600])),
-                      const SizedBox(height: 24),
-                      ElevatedButton.icon(
-                        onPressed: () => context.push('/advances/new'),
-                        icon: const Icon(Icons.add),
-                        label: const Text('تقديم طلب سلفة'),
-                      ),
-                    ],
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _loadAdvances,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _advances.length,
-                    itemBuilder: (context, index) {
-                      final advance = _advances[index];
-                      final createdAt = DateTime.tryParse(advance['createdAt'] ?? '');
-                      
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        child: Padding(
+      body: PremiumFadeView(
+        child: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : _advances.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.account_balance_wallet_outlined, size: 80, color: Colors.grey[400]),
+                        const SizedBox(height: 16),
+                        Text('لا توجد طلبات سلف', style: TextStyle(fontSize: 18, color: Colors.grey[600])),
+                        const SizedBox(height: 24),
+                        ElevatedButton.icon(
+                          onPressed: () => context.push('/advances/new'),
+                          icon: const Icon(Icons.add),
+                          label: const Text('تقديم طلب سلفة'),
+                        ),
+                      ],
+                    ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: _loadAdvances,
+                    child: ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _advances.length,
+                      itemBuilder: (context, index) {
+                        final advance = _advances[index];
+                        final createdAt = DateTime.tryParse(advance['createdAt'] ?? '');
+                        
+                        return OfficialCard(
+                          showChampagneAccent: advance['status'] == 'APPROVED',
                           padding: const EdgeInsets.all(16),
+                          backgroundColor: Colors.white,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -170,7 +173,8 @@ class _AdvancesPageState extends State<AdvancesPage> {
                                   ),
                                 ],
                               ),
-                              const Divider(height: 24),
+                              const DashedDivider(color: Colors.grey),
+                              const SizedBox(height: 12),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
@@ -213,11 +217,14 @@ class _AdvancesPageState extends State<AdvancesPage> {
                               ],
                             ],
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
+      ),
+    );
+  }
+}
     );
   }
 }

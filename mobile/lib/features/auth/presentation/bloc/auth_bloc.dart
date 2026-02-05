@@ -9,7 +9,11 @@ import '../../domain/repositories/auth_repository.dart';
 import '../../domain/usecases/login_usecase.dart';
 import '../../domain/usecases/logout_usecase.dart';
 import '../../domain/usecases/refresh_token_usecase.dart';
+import '../../../../core/di/injection.dart';
+import '../../../../core/di/session_controller.dart';
+import 'package:bloc_concurrency/bloc_concurrency.dart';
 
+// Events
 // Events
 abstract class AuthEvent extends Equatable {
   const AuthEvent();
@@ -83,13 +87,6 @@ class AuthError extends AuthState {
 }
 
 // Bloc
-class AuthBloc extends Bloc<AuthEvent, AuthState> {
-  final LoginUseCase loginUseCase;
-  final LogoutUseCase logoutUseCase;
-  final RefreshTokenUseCase refreshTokenUseCase;
-  final StorageService storageService;
-  final NotificationService notificationService;
-  final AuthRepository authRepository;
 
   AuthBloc({
     required this.loginUseCase,
@@ -100,7 +97,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     required this.authRepository,
   }) : super(AuthInitial()) {
     on<CheckAuthStatusEvent>(_onCheckAuthStatus);
-    on<LoginEvent>(_onLogin);
+    on<LoginEvent>(
+      _onLogin,
+      transformer: droppable(),
+    );
     on<LogoutEvent>(_onLogout);
     on<RefreshTokenEvent>(_onRefreshToken);
   }
@@ -136,7 +136,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         }
       }
 
-      final lastEmail = storageService.getLastEmail();
+      final lastEmail = await storageService.getLastEmail();
       final rememberMe = storageService.getRememberMe();
 
       emit(AuthUnauthenticated(
@@ -199,17 +199,42 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     LogoutEvent event,
     Emitter<AuthState> emit,
   ) async {
-    emit(AuthLoading());
+    try {
+      emit(AuthLoading());
 
-    await logoutUseCase();
+      // 1. Call backend logout
+      await logoutUseCase();
 
-    final lastEmail = storageService.getLastEmail();
-    final rememberMe = storageService.getRememberMe();
+      // 2. Clear secure storage (handled by logoutUseCase usually, but let's be safe)
+      await storageService.clearAuthData();
 
-    emit(AuthUnauthenticated(
-      lastEmail: rememberMe ? lastEmail : null,
-      rememberMe: rememberMe,
-    ));
+      // 3. NUCLEAR RESET: Clear all GetIt singletons
+      // This wipes all Blocs and Services that might hold state
+      debugPrint('🧹 Performing Forensic Cleanup (GetIt Reset)...');
+      
+      // Keep sharedPreferences and secureStorage if possible, or just re-init everything
+      await getIt.reset();
+      
+      // 4. Re-initialize dependencies for the next user/session
+      await configureDependencies();
+      
+      final newStorageService = getIt<StorageService>();
+      final lastEmail = await newStorageService.getLastEmail();
+      final rememberMe = newStorageService.getRememberMe();
+
+      emit(AuthUnauthenticated(
+        lastEmail: rememberMe ? lastEmail : null,
+        rememberMe: rememberMe,
+      ));
+      
+      // 5. TRIGGER RESTART: Force UI to rebuild from fresh GetIt container
+      SessionController.restartApp();
+      
+      debugPrint('✅ Forensic Cleanup complete');
+    } catch (e) {
+      debugPrint('❌ Error during forensic logout: $e');
+      emit(const AuthUnauthenticated());
+    }
   }
 
   Future<void> _onRefreshToken(
@@ -225,10 +250,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
     final result = await refreshTokenUseCase(refreshToken);
 
+    final lastEmail = await storageService.getLastEmail();
+
     result.fold(
       (failure) {
         emit(AuthUnauthenticated(
-          lastEmail: storageService.getLastEmail(),
+          lastEmail: lastEmail,
           rememberMe: storageService.getRememberMe(),
         ));
       },

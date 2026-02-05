@@ -382,7 +382,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _buildSectionTitle(String title, bool isDark) {
     return Padding(
-      padding: const EdgeInsets.only(right: 4),
+      padding: const EdgeInsetsDirectional.only(end: 4),
       child: Text(
         title,
         style: TextStyle(
@@ -405,9 +405,11 @@ class _QuickActionsCard extends StatelessWidget {
         // تحديد صلاحيات المستخدم
         bool isManager = false;
         bool isAdmin = false;
+        bool isHR = false;
         
         if (authState is AuthAuthenticated) {
           isAdmin = authState.user.role == 'ADMIN';
+          isHR = authState.user.role == 'HR' || isAdmin;
           isManager = authState.user.role == 'MANAGER' || isAdmin;
         }
         
@@ -481,6 +483,40 @@ class _QuickActionsCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             
+            // ========== المالية والعقود ==========
+            _CategoryCard(
+              title: 'المالية والعقود',
+              icon: Icons.account_balance,
+              color: Colors.teal,
+              children: [
+                _QuickActionButton(
+                  icon: Icons.account_balance,
+                  label: 'حساباتي',
+                  color: Colors.teal,
+                  onTap: () => context.go('/my-bank-accounts'),
+                ),
+                _QuickActionButton(
+                  icon: Icons.money_off,
+                  label: 'ديوني',
+                  color: Colors.orange,
+                  onTap: () => context.go('/my-debts'),
+                ),
+                _QuickActionButton(
+                  icon: Icons.description,
+                  label: 'عقودي',
+                  color: Colors.blue,
+                  onTap: () => context.go('/my-contracts'),
+                ),
+                _QuickActionButton(
+                  icon: Icons.star,
+                  label: 'التقدير',
+                  color: Colors.amber,
+                  onTap: () => context.go('/recognition'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            
             // ========== الإدارة والأصول ==========
             // ✅ يظهر للجميع لكن الأزرار تختلف حسب الصلاحية
             _CategoryCard(
@@ -520,6 +556,15 @@ class _QuickActionsCard extends StatelessWidget {
                     label: 'تقرير شهري',
                     color: Colors.teal,
                     onTap: () => context.go('/monthly-report'),
+                  ),
+                
+                // ⛔ نهاية الخدمة - للـ HR والأدمن فقط
+                if (isHR)
+                  _QuickActionButton(
+                    icon: Icons.exit_to_app,
+                    label: 'نهاية الخدمة',
+                    color: Colors.deepOrange,
+                    onTap: () => context.go('/eos'),
                   ),
               ],
             ),

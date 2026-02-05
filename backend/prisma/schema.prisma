@@ -62,6 +62,10 @@ model Company {
   payrollAdjustments   PayrollAdjustment[]
   payrollSettings      PayrollSettings?
 
+  // مطالبات المصاريف (Expense Claims)
+  expenseCategories    ExpenseCategory[]
+  expenseClaims        ExpenseClaim[]
+
   // العهد (Custody)
   custodyCategories   CustodyCategory[]
   custodyItems        CustodyItem[]
@@ -631,6 +635,12 @@ model User {
   deductionApprovalsAsEmployee DeductionApproval[] @relation("DeductionApprovalEmployee")
   deductionApprovalsAsApprover DeductionApproval[] @relation("DeductionApprovalApprover")
   deductionAuditLogsPerformed  DeductionAuditLog[] @relation("DeductionAuditPerformer")
+
+  // مطالبات المصاريف (Expense Claims)
+  expenseClaims                ExpenseClaim[]      @relation("EmployeeExpenseClaims")
+  managerApprovedExpenses      ExpenseClaim[]      @relation("ManagerApproverExpenseClaims")
+  hrApprovedExpenses           ExpenseClaim[]      @relation("HRApproverExpenseClaims")
+  financeApprovedExpenses      ExpenseClaim[]      @relation("FinanceApproverExpenseClaims")
 
   @@unique([companyId, employeeCode])
   @@index([companyId, status])
@@ -2022,6 +2032,9 @@ model AdvanceRequest {
 
   // سجل المدفوعات
   payments LoanPayment[]
+  
+  // مطالبات المصاريف المرتبطة
+  expenseClaims ExpenseClaim[] @relation("AdvanceExpenseClaims")
 
   @@index([userId, status])
   @@index([status, createdAt])
@@ -2051,6 +2064,129 @@ model LoanPayment {
   @@index([advanceId])
   @@index([paymentDate])
   @@map("loan_payments")
+}
+
+// ==================== مطالبات المصاريف (Expense Claims) ====================
+
+enum ExpenseClaimStatus {
+  DRAFT
+  PENDING_MANAGER
+  PENDING_HR
+  PENDING_FINANCE
+  APPROVED
+  REJECTED
+  PAID
+  CANCELLED
+}
+
+model ExpenseCategory {
+  id          String   @id @default(uuid())
+  companyId   String   @map("company_id")
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  
+  name        String
+  nameAr      String   @map("name_ar")
+  code        String?
+  description String?
+  
+  // الحدود والقواعد
+  maxAmount       Decimal? @map("max_amount") @db.Decimal(10, 2) // الحد الأقصى للمطالبة
+  requiresReceipt Boolean  @default(true) @map("requires_receipt")
+  requiresApproval Boolean @default(true) @map("requires_approval")
+  
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  expenseClaims ExpenseClaim[]
+  
+  @@unique([companyId, name])
+  @@index([companyId, isActive])
+  @@map("expense_categories")
+}
+
+model ExpenseClaim {
+  id          String   @id @default(uuid())
+  companyId   String   @map("company_id")
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employeeId  String   @map("employee_id")
+  employee    User     @relation("EmployeeExpenseClaims", fields: [employeeId], references: [id])
+  
+  // تفاصيل المطالبة
+  categoryId  String?  @map("category_id")
+  category    ExpenseCategory? @relation(fields: [categoryId], references: [id])
+  
+  amount      Decimal  @db.Decimal(10, 2) // المبلغ المطلوب
+  currency    String   @default("SAR")
+  description String   @db.VarChar(500)
+  expenseDate DateTime @map("expense_date") @db.Date // تاريخ المصروف
+  
+  // المرفقات (إيصالات/فواتير)
+  receipts    Json?    // Array of receipt URLs
+  
+  // الحالة
+  status      ExpenseClaimStatus @default(DRAFT)
+  
+  // موافقة المدير المباشر
+  managerApproverId String?          @map("manager_approver_id")
+  managerApprover   User?            @relation("ManagerApproverExpenseClaims", fields: [managerApproverId], references: [id])
+  managerDecision   ApprovalDecision @default(PENDING) @map("manager_decision")
+  managerDecisionAt DateTime?        @map("manager_decision_at")
+  managerNotes      String?          @map("manager_notes") @db.VarChar(500)
+  
+  // موافقة HR
+  hrApproverId      String?          @map("hr_approver_id")
+  hrApprover        User?            @relation("HRApproverExpenseClaims", fields: [hrApproverId], references: [id])
+  hrDecision        ApprovalDecision @default(PENDING) @map("hr_decision")
+  hrDecisionAt      DateTime?        @map("hr_decision_at")
+  hrNotes           String?          @map("hr_notes") @db.VarChar(500)
+  
+  // موافقة المالية
+  financeApproverId String?          @map("finance_approver_id")
+  financeApprover   User?            @relation("FinanceApproverExpenseClaims", fields: [financeApproverId], references: [id])
+  financeDecision   ApprovalDecision @default(PENDING) @map("finance_decision")
+  financeDecisionAt DateTime?        @map("finance_decision_at")
+  financeNotes      String?          @map("finance_notes") @db.VarChar(500)
+  
+  // المبلغ المعتمد (قد يختلف عن المطلوب)
+  approvedAmount    Decimal?         @map("approved_amount") @db.Decimal(10, 2)
+  
+  // تفاصيل الدفع
+  paidAt            DateTime?        @map("paid_at")
+  paidBy            String?          @map("paid_by")
+  paymentMethod     String?          @map("payment_method") // BANK_TRANSFER, CASH, SALARY_ADD
+  paymentReference  String?          @map("payment_reference")
+  
+  // حقول محاسبية (Relations حقيقية)
+  costCenterId      String?          @map("cost_center_id")
+  costCenter        CostCenter?      @relation("ExpenseClaimCostCenter", fields: [costCenterId], references: [id])
+  
+  // ربط بالمشروع (Relation حقيقي)
+  projectId         String?          @map("project_id")
+  project           Project?         @relation("ProjectExpenseClaims", fields: [projectId], references: [id])
+  
+  // ربط بالسلف (Relation حقيقي للخصم)
+  advanceId         String?          @map("advance_id")
+  advance           AdvanceRequest?  @relation("AdvanceExpenseClaims", fields: [advanceId], references: [id])
+  
+  // الضرائب
+  taxAmount         Decimal?         @map("tax_amount") @db.Decimal(10, 2) // قيمة الضريبة
+  taxRate           Decimal?         @map("tax_rate") @db.Decimal(5, 2)    // نسبة الضريبة %
+  
+  // سلسلة الموافقات المرنة
+  approvalChain     Json?            @map("approval_chain")
+  
+  // ربط بالرواتب (إن تم الدفع مع الراتب)
+  payslipId         String?          @map("payslip_id")
+  
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  @@index([companyId, employeeId])
+  @@index([companyId, status])
+  @@index([employeeId, status])
+  @@index([expenseDate])
+  @@map("expense_claims")
 }
 
 // ==================== موديولات الرواتب الجديدة ====================
@@ -2254,6 +2390,7 @@ model CostCenter {
   other_cost_centers                                                                   CostCenter[]           @relation("cost_centersTocost_centers")
   payslip_lines                                                                        PayslipLine[]
   users                                                                                User[]
+  expenseClaims                                                                        ExpenseClaim[]         @relation("ExpenseClaimCostCenter")
 
   @@unique([companyId, code, version])
   @@index([companyId, status])
@@ -5150,6 +5287,7 @@ model Project {
   sponsor           User?              @relation("ProjectSponsor", fields: [sponsorId], references: [id])
   template          ProjectTemplate?   @relation(fields: [templateId], references: [id])
   tasks             Task[]             @relation("ProjectTasks")
+  expenseClaims     ExpenseClaim[]     @relation("ProjectExpenseClaims")
 
   @@index([companyId, status])
   @@index([companyId, managerId])

@@ -218,9 +218,9 @@ class _PostDetailPageState extends State<PostDetailPage> {
 
   Widget _buildCommentItem(Comment comment, {bool isReply = false}) {
     return Container(
-      margin: EdgeInsets.only(
+      margin: EdgeInsetsDirectional.only(
         bottom: 12,
-        right: isReply ? 32 : 0,
+        end: isReply ? 32 : 0,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -25,7 +25,7 @@ class _PerformanceReviewsPageState extends State<PerformanceReviewsPage> {
     setState(() => _loading = true);
     try {
       final apiClient = getIt<ApiClient>();
-      final response = await apiClient.dio.get('/performance-reviews/my-reviews');
+      final response = await apiClient.getMyPerformanceReviews();
       if (response.statusCode == 200) {
         setState(() {
           _reviews = response.data is List ? response.data : (response.data['data'] ?? []);

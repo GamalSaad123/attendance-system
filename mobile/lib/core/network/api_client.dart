@@ -412,5 +412,459 @@ class ApiClient {
   Future<Response> getPayslipById(String id) async {
     return await _dio.get('/payslips/$id');
   }
+
+  // ==================== Bank Accounts endpoints ====================
+
+  /// جلب حساباتي البنكية
+  Future<Response> getMyBankAccounts() async {
+    return await _dio.get('/bank-accounts/my');
+  }
+
+  /// إضافة حساب بنكي
+  Future<Response> addBankAccount(Map<String, dynamic> data) async {
+    return await _dio.post('/bank-accounts', data: data);
+  }
+
+  /// تعيين حساب كرئيسي
+  Future<Response> setPrimaryBankAccount(String id) async {
+    return await _dio.patch('/bank-accounts/$id/primary');
+  }
+
+  /// حذف حساب بنكي
+  Future<Response> removeBankAccount(String id) async {
+    return await _dio.delete('/bank-accounts/$id');
+  }
+
+  // ==================== Employee Debts endpoints ====================
+
+  /// جلب ديوني
+  Future<Response> getMyDebts({String? status}) async {
+    final queryParams = <String, dynamic>{};
+    if (status != null) queryParams['status'] = status;
+    return await _dio.get('/employee-debts/my', queryParameters: queryParams);
+  }
+
+  /// إجمالي ديوني النشطة
+  Future<Response> getMyTotalDebts() async {
+    return await _dio.get('/employee-debts/my/total');
+  }
+
+  /// تفاصيل دين معين
+  Future<Response> getDebtDetails(String id) async {
+    return await _dio.get('/employee-debts/$id');
+  }
+
+  /// حركات دين معين
+  Future<Response> getDebtLedger(String id) async {
+    return await _dio.get('/employee-debts/$id/ledger');
+  }
+
+  // ==================== Contracts endpoints ====================
+
+  /// جلب عقودي
+  Future<Response> getMyContracts() async {
+    return await _dio.get('/contracts/my');
+  }
+
+  /// العقود بانتظار توقيعي
+  Future<Response> getPendingContractsForMe() async {
+    return await _dio.get('/contracts/pending-employee');
+  }
+
+  /// تفاصيل عقد معين
+  Future<Response> getContractById(String id) async {
+    return await _dio.get('/contracts/$id');
+  }
+
+  /// توقيع الموظف على العقد
+  Future<Response> signContract(String id, Map<String, dynamic> data) async {
+    return await _dio.post('/contracts/$id/employee-sign', data: data);
+  }
+
+  /// رفض العقد
+  Future<Response> rejectContract(String id, Map<String, dynamic> data) async {
+    return await _dio.post('/contracts/$id/employee-reject', data: data);
+  }
+
+  // ==================== Tasks Enhanced endpoints ====================
+
+  /// جلب المهام المسندة لي
+  Future<Response> getMyTasks() async {
+    debugPrint('📤 Fetching my tasks from: ${_dio.options.baseUrl}/tasks/my-tasks');
+    return await _dio.get('/tasks/my-tasks');
+  }
+
+  /// جلب تفاصيل مهمة واحدة
+  Future<Response> getTaskById(String id) async {
+    debugPrint('📤 Fetching task details: ${_dio.options.baseUrl}/tasks/$id');
+    return await _dio.get('/tasks/$id');
+  }
+
+  /// تحديث مهمة (حالة، نسبة إنجاز، إلخ)
+  Future<Response> updateTask(String id, Map<String, dynamic> data) async {
+    return await _dio.patch('/tasks/$id', data: data);
+  }
+
+  /// تحديث نسبة إنجاز المهمة
+  Future<Response> updateTaskProgress(String id, Map<String, dynamic> data) async {
+    return await _dio.patch('/tasks/$id', data: data);
+  }
+
+
+  /// إضافة تعليق على مهمة
+  Future<Response> addTaskComment(String id, String content) async {
+    return await _dio.post('/tasks/$id/comments', data: {'content': content});
+  }
+
+  /// حذف تعليق
+  Future<Response> deleteTaskComment(String commentId) async {
+    return await _dio.delete('/tasks/comments/$commentId');
+  }
+
+  /// تسجيل وقت عمل على مهمة
+  Future<Response> addTaskTimeLog(String id, Map<String, dynamic> data) async {
+    return await _dio.post('/tasks/$id/time-logs', data: data);
+  }
+
+  /// متابعة مهمة
+  Future<Response> watchTask(String id) async {
+    return await _dio.post('/tasks/$id/watch');
+  }
+
+  /// إلغاء متابعة مهمة
+  Future<Response> unwatchTask(String id) async {
+    return await _dio.delete('/tasks/$id/watch');
+  }
+
+  /// طلب مراجعة المهمة
+  Future<Response> requestTaskReview(String id) async {
+    return await _dio.post('/tasks/$id/workflow/request-review');
+  }
+
+  /// إكمال المهمة (تغيير الحالة لـ DONE)
+  Future<Response> completeTask(String id) async {
+    return await _dio.patch('/tasks/$id', data: {'status': 'DONE'});
+  }
+
+  /// إضافة قائمة تحقق للمهمة
+  Future<Response> addTaskChecklist(String id, Map<String, dynamic> data) async {
+    return await _dio.post('/tasks/$id/checklists', data: data);
+  }
+
+  /// تبديل حالة عنصر قائمة التحقق
+  Future<Response> toggleChecklistItem(String itemId, bool isCompleted) async {
+    return await _dio.patch('/tasks/checklist-items/$itemId/toggle', data: {'isCompleted': isCompleted});
+  }
+
+  // ==================== Bank Accounts endpoints ====================
+
+  /// جلب حساباتي البنكية
+  Future<Response> getMyBankAccounts() async {
+    debugPrint('📤 Fetching my bank accounts from: ${_dio.options.baseUrl}/bank-accounts/my');
+    return await _dio.get('/bank-accounts/my');
+  }
+
+  // ==================== Employee Debts endpoints ====================
+
+  /// جلب ديوني
+  Future<Response> getMyDebts({String? status}) async {
+    debugPrint('📤 Fetching my debts from: ${_dio.options.baseUrl}/employee-debts/my');
+    final params = <String, dynamic>{};
+    if (status != null) params['status'] = status;
+    return await _dio.get('/employee-debts/my', queryParameters: params);
+  }
+
+  /// جلب إجمالي ديوني النشطة
+  Future<Response> getMyTotalDebts() async {
+    debugPrint('📤 Fetching my total debts from: ${_dio.options.baseUrl}/employee-debts/my/total');
+    return await _dio.get('/employee-debts/my/total');
+  }
+
+  // ==================== Contracts endpoints ====================
+
+  /// جلب عقودي
+  Future<Response> getMyContracts() async {
+    debugPrint('📤 Fetching my contracts from: ${_dio.options.baseUrl}/contracts/my');
+    return await _dio.get('/contracts/my');
+  }
+
+  /// جلب العقود بانتظار توقيعي
+  Future<Response> getPendingContractsForMe() async {
+    debugPrint('📤 Fetching pending contracts from: ${_dio.options.baseUrl}/contracts/pending-employee');
+    return await _dio.get('/contracts/pending-employee');
+  }
+
+  /// جلب عقد معين
+  Future<Response> getContractById(String id) async {
+    return await _dio.get('/contracts/$id');
+  }
+
+  /// توقيع العقد (للموظف)
+  Future<Response> signContract(String id, Map<String, dynamic> signatureData) async {
+    debugPrint('📤 Signing contract $id');
+    // Backend expects: { signatureNotes?: string }
+    return await _dio.post('/contracts/$id/employee-sign', data: {
+      'signatureNotes': signatureData['signatureNotes'] ?? 
+          'Signed via mobile app at ${signatureData['signedAt']} | Device: ${signatureData['devicePlatform']} | SigID: ${signatureData['signatureId']}',
+    });
+  }
+
+  /// رفض العقد (للموظف)
+  Future<Response> rejectContract(String id, Map<String, dynamic> data) async {
+    debugPrint('📤 Rejecting contract $id');
+    // Backend expects: { rejectionReason: string }
+    return await _dio.post('/contracts/$id/employee-reject', data: {
+      'rejectionReason': data['reason'] ?? data['rejectionReason'],
+    });
+  }
+
+  // ==================== Advances endpoints ====================
+
+  /// جلب سلفاتي
+  Future<Response> getMyAdvances() async {
+    debugPrint('📤 Fetching my advances from: ${_dio.options.baseUrl}/advances/my');
+    return await _dio.get('/advances/my');
+  }
+
+  /// تقديم طلب سلفة جديد
+  Future<Response> createAdvanceRequest(Map<String, dynamic> data) async {
+    debugPrint('📤 Creating advance request');
+    return await _dio.post('/advances', data: data);
+  }
+
+  /// رفع مرفقات السلفة
+  Future<Response> uploadAdvanceAttachments(List<String> filePaths) async {
+    final formData = FormData();
+    for (final path in filePaths) {
+      formData.files.add(MapEntry(
+        'files',
+        await MultipartFile.fromFile(path, filename: path.split('/').last),
+      ));
+    }
+    debugPrint('📤 Uploading ${filePaths.length} advance attachments');
+    return await _dio.post('/advances/upload-attachments', data: formData);
+  }
+
+  // ==================== Goals endpoints ====================
+
+  /// جلب أهدافي
+  Future<Response> getMyGoals() async {
+    debugPrint('📤 Fetching my goals from: ${_dio.options.baseUrl}/goals/my');
+    return await _dio.get('/goals/my');
+  }
+
+  /// تحديث تقدم الهدف
+  Future<Response> updateGoalProgress(String goalId, int progress) async {
+    debugPrint('📤 Updating goal $goalId progress to $progress%');
+    return await _dio.patch('/goals/$goalId', data: {'progress': progress});
+  }
+
+  // ==================== Recognition endpoints ====================
+
+  /// جلب التقديرات المرسلة/المستلمة
+  Future<Response> getMyRecognitions() async {
+    debugPrint('📤 Fetching my recognitions');
+    return await _dio.get('/recognition/my');
+  }
+
+  /// إرسال تقدير لموظف
+  Future<Response> createRecognition(Map<String, dynamic> data) async {
+    debugPrint('📤 Creating recognition');
+    return await _dio.post('/recognition', data: data);
+  }
+
+  /// البحث عن مستخدمين
+  Future<Response> searchUsers(String query) async {
+    return await _dio.get('/users/search', queryParameters: {'q': query});
+  }
+
+  // ==================== Performance endpoints ====================
+
+  /// جلب مراجعات أدائي
+  Future<Response> getMyPerformanceReviews() async {
+    debugPrint('📤 Fetching my performance reviews');
+    return await _dio.get('/performance-reviews/my');
+  }
+
+  // ==================== Profile endpoints ====================
+
+  /// جلب بيانات الملف الشخصي الحالي
+  Future<Response> getMyProfile() async {
+    debugPrint('📤 Fetching my profile');
+    return await _dio.get('/users/me');
+  }
+
+  /// تحديث بيانات الملف الشخصي
+  Future<Response> updateMyProfile(Map<String, dynamic> data) async {
+    debugPrint('📤 Updating my profile');
+    return await _dio.patch('/users/me', data: data);
+  }
+
+  /// رفع صورة البروفايل
+  Future<Response> uploadAvatar(String imagePath) async {
+    final formData = FormData.fromMap({
+      'avatar': await MultipartFile.fromFile(imagePath, filename: imagePath.split('/').last),
+    });
+    debugPrint('📤 Uploading avatar');
+    return await _dio.post('/auth/profile/avatar', data: formData);
+  }
+
+  /// حذف صورة البروفايل
+  Future<Response> removeAvatar() async {
+    debugPrint('📤 Removing avatar');
+    return await updateMyProfile({'avatar': null});
+  }
+
+  /// تغيير كلمة المرور
+  Future<Response> changeMyPassword(String currentPassword, String newPassword) async {
+    debugPrint('📤 Changing password');
+    return await _dio.post('/users/me/change-password', data: {
+      'oldPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+  }
+
+  // ==================== Employee Profile Documents ====================
+
+  /// جلب مستندات الموظف
+  Future<Response> getEmployeeDocuments(String userId) async {
+    debugPrint('📤 Fetching documents for user $userId');
+    return await _dio.get('/employee-profile/$userId/documents');
+  }
+
+  /// رفع مستند جديد
+  Future<Response> uploadEmployeeDocument(
+    String userId, {
+    required String filePath,
+    required String documentType,
+    String? title,
+    DateTime? expiryDate,
+  }) async {
+    final formData = FormData.fromMap({
+      'file': await MultipartFile.fromFile(filePath, filename: filePath.split('/').last),
+      'type': documentType,
+      if (title != null) 'title': title,
+      if (expiryDate != null) 'expiryDate': expiryDate.toIso8601String(),
+    });
+    debugPrint('📤 Uploading document for user $userId');
+    return await _dio.post('/employee-profile/$userId/documents', data: formData);
+  }
+
+  /// حذف مستند
+  Future<Response> deleteEmployeeDocument(String userId, String documentId) async {
+    debugPrint('📤 Deleting document $documentId for user $userId');
+    return await _dio.delete('/employee-profile/$userId/documents/$documentId');
+  }
+
+  // ==================== Emergency Contacts ====================
+
+  /// جلب جهات اتصال الطوارئ
+  Future<Response> getEmergencyContacts(String userId) async {
+    debugPrint('📤 Fetching emergency contacts for user $userId');
+    return await _dio.get('/employee-profile/$userId/emergency-contacts');
+  }
+
+  /// إضافة جهة اتصال طوارئ
+  Future<Response> addEmergencyContact(String userId, Map<String, dynamic> data) async {
+    debugPrint('📤 Adding emergency contact for user $userId');
+    return await _dio.post('/employee-profile/$userId/emergency-contacts', data: data);
+  }
+
+  /// تحديث جهة اتصال طوارئ
+  Future<Response> updateEmergencyContact(String userId, String contactId, Map<String, dynamic> data) async {
+    debugPrint('📤 Updating emergency contact $contactId for user $userId');
+    return await _dio.patch('/employee-profile/$userId/emergency-contacts/$contactId', data: data);
+  }
+
+  /// حذف جهة اتصال طوارئ
+  Future<Response> deleteEmergencyContact(String userId, String contactId) async {
+    debugPrint('📤 Deleting emergency contact $contactId for user $userId');
+    return await _dio.delete('/employee-profile/$userId/emergency-contacts/$contactId');
+  }
+
+  // ==================== Employee Skills ====================
+
+  /// جلب مهارات الموظف
+  Future<Response> getEmployeeSkills(String userId) async {
+    debugPrint('📤 Fetching skills for user $userId');
+    return await _dio.get('/employee-profile/$userId/skills');
+  }
+
+  // ==================== Attendance Reports ====================
+
+  /// جلب التقرير الشهري للحضور
+  Future<Response> getMonthlyAttendanceReport(int year, int month) async {
+    debugPrint('📤 Fetching monthly attendance report for $year-$month');
+    return await _dio.get('/attendance/monthly', queryParameters: {
+      'year': year,
+      'month': month,
+    });
+  }
+
+  // ==================== My Requests Page Endpoints ====================
+
+  /// جلب طلبات الإجازات (للصفحة الموحدة)
+  Future<Response> getMyLeavesRequests() async {
+    debugPrint('📤 Fetching my leaves requests');
+    return await _dio.get('/leaves/my');
+  }
+
+  /// جلب طلبات الخطابات (للصفحة الموحدة)
+  Future<Response> getMyLettersRequests() async {
+    debugPrint('📤 Fetching my letters requests');
+    return await _dio.get('/letters/my');
+  }
+
+  /// جلب طلبات السلف (للصفحة الموحدة)
+  Future<Response> getMyAdvancesRequests() async {
+    debugPrint('📤 Fetching my advances requests');
+    return await _dio.get('/advances/my');
+  }
+
+  /// جلب طلبات الزيادات (للصفحة الموحدة)
+  Future<Response> getMyRaisesRequests() async {
+    debugPrint('📤 Fetching my raises requests');
+    return await _dio.get('/raises/my');
+  }
+
+  // ==================== EOS - End of Service ====================
+
+  /// حساب مكافأة نهاية الخدمة (معاينة)
+  Future<Response> calculateEos(String userId, Map<String, dynamic> data) async {
+    debugPrint('📤 Calculating EOS for user $userId');
+    return await _dio.post('/eos/calculate/$userId', data: data);
+  }
+
+  /// تأكيد إنهاء خدمات موظف
+  Future<Response> terminateEmployee(String userId, Map<String, dynamic> data) async {
+    debugPrint('📤 Terminating employee $userId');
+    return await _dio.post('/eos/terminate/$userId', data: data);
+  }
+
+  /// جلب قائمة طلبات الإنهاء
+  Future<Response> getTerminations({String? status}) async {
+    debugPrint('📤 Fetching terminations list${status != null ? ' with status: $status' : ''}');
+    final queryParams = <String, dynamic>{};
+    if (status != null) queryParams['status'] = status;
+    return await _dio.get('/eos/terminations', queryParameters: queryParams.isNotEmpty ? queryParams : null);
+  }
+
+  /// جلب تفاصيل طلب إنهاء
+  Future<Response> getTerminationById(String id) async {
+    debugPrint('📤 Fetching termination details for $id');
+    return await _dio.get('/eos/terminations/$id');
+  }
+
+  /// الموافقة على طلب إنهاء
+  Future<Response> approveTermination(String id) async {
+    debugPrint('📤 Approving termination $id');
+    return await _dio.patch('/eos/terminations/$id/approve');
+  }
+
+  /// إلغاء طلب إنهاء
+  Future<Response> cancelTermination(String id) async {
+    debugPrint('📤 Cancelling termination $id');
+    return await _dio.patch('/eos/terminations/$id/cancel');
+  }
 }
 

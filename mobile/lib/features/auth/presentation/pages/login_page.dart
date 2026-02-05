@@ -161,9 +161,9 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
       child: Stack(
         children: [
           // Top circle
-          Positioned(
+          PositionedDirectional(
             top: -size.height * 0.15,
-            right: -size.width * 0.2,
+            end: -size.width * 0.2,
             child: Container(
               width: size.width * 0.7,
               height: size.width * 0.7,
@@ -174,9 +174,9 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
             ),
           ),
           // Bottom circle
-          Positioned(
+          PositionedDirectional(
             bottom: -size.height * 0.1,
-            left: -size.width * 0.3,
+            start: -size.width * 0.3,
             child: Container(
               width: size.width * 0.8,
               height: size.width * 0.8,
@@ -187,9 +187,9 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
             ),
           ),
           // Small decorative circles
-          Positioned(
+          PositionedDirectional(
             top: size.height * 0.2,
-            left: size.width * 0.1,
+            start: size.width * 0.1,
             child: Container(
               width: 20,
               height: 20,
@@ -199,9 +199,9 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
               ),
             ),
           ),
-          Positioned(
+          PositionedDirectional(
             top: size.height * 0.4,
-            right: size.width * 0.15,
+            end: size.width * 0.15,
             child: Container(
               width: 15,
               height: 15,

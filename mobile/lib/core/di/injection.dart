@@ -1,6 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'dart:io';
 import 'package:get_it/get_it.dart';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,6 +28,7 @@ import '../../features/attendance/domain/usecases/check_in_usecase.dart';
 import '../../features/attendance/domain/usecases/check_out_usecase.dart';
 import '../../features/attendance/domain/usecases/get_attendance_history_usecase.dart';
 import '../../features/attendance/domain/usecases/get_today_attendance_usecase.dart';
+import '../../features/attendance/domain/usecases/secure_attendance_usecases.dart';
 import '../../features/attendance/presentation/bloc/attendance_bloc.dart';
 
 import '../../features/leaves/data/datasources/leaves_remote_datasource.dart';
@@ -56,6 +58,26 @@ import '../../features/tasks/data/datasources/tasks_remote_datasource.dart';
 import '../../features/tasks/data/repositories/tasks_repository_impl.dart';
 import '../../features/tasks/domain/repositories/tasks_repository.dart';
 import '../../features/tasks/presentation/bloc/tasks_bloc.dart';
+
+import '../../features/bank_accounts/data/datasources/bank_accounts_remote_datasource.dart';
+import '../../features/bank_accounts/data/repositories/bank_accounts_repository_impl.dart';
+import '../../features/bank_accounts/domain/repositories/bank_accounts_repository.dart';
+import '../../features/bank_accounts/presentation/bloc/bank_accounts_bloc.dart';
+
+import '../../features/debts/data/datasources/debts_remote_datasource.dart';
+import '../../features/debts/data/repositories/debts_repository_impl.dart';
+import '../../features/debts/domain/repositories/debts_repository.dart';
+import '../../features/debts/presentation/bloc/debts_bloc.dart';
+
+import '../../features/contracts/data/datasources/contracts_remote_datasource.dart';
+import '../../features/contracts/data/repositories/contracts_repository_impl.dart';
+import '../../features/contracts/domain/repositories/contracts_repository.dart';
+import '../../features/contracts/presentation/bloc/contracts_bloc.dart';
+
+import '../../features/eos/data/datasources/eos_remote_datasource.dart';
+import '../../features/eos/data/repositories/eos_repository_impl.dart';
+import '../../features/eos/domain/repositories/eos_repository.dart';
+import '../../features/eos/presentation/bloc/eos_bloc.dart';
 
 final getIt = GetIt.instance;
 
@@ -101,6 +123,7 @@ Future<void> configureDependencies() async {
   
   getIt.registerLazySingleton<NotificationService>(
     () => NotificationService(),
+    dispose: (s) => s.dispose(),
   );
   
   // تسجيل خدمة تتبع الموقع (يتم التسجيل بعد ApiClient)
@@ -119,6 +142,28 @@ Future<void> configureDependencies() async {
       },
     ));
     
+    // 🔐 SSL Pinning (Forensic Grade) - MitM Protection
+    // Substitute actual SHA-256 fingerprints of your server's certificates.
+    /*
+    if (!kIsWeb) {
+      dio.httpClientAdapter = IOHttpClientAdapter(
+        createHttpClient: () {
+          final client = HttpClient();
+          client.badCertificateCallback = (cert, host, port) {
+            if (host == 'omooma-api.com') {
+               // FORENSIC GRADE: Validate SHA-256 fingerprint
+               // final serverFingerprint = sha256.convert(cert.der).toString();
+               // return serverFingerprint == 'EXPECTED_SHA256_HASH';
+               return false; 
+            }
+            return false;
+          };
+          return client;
+        },
+      );
+    }
+    */
+    
     // Add AuthInterceptor - make sure StorageService is registered first
     try {
       dio.interceptors.add(AuthInterceptor(getIt<StorageService>()));
@@ -134,7 +179,7 @@ Future<void> configureDependencies() async {
       logPrint: (obj) => debugPrint('🌐 API: $obj'),
     ));
     
-    getIt.registerSingleton<Dio>(dio);
+    getIt.registerSingleton<Dio>(dio, dispose: (s) => s.close());
     debugPrint('✅ Dio registered');
   } catch (e) {
     debugPrint('❌ Error setting up Network: $e');
@@ -148,6 +193,7 @@ Future<void> configureDependencies() async {
   // تسجيل خدمة تتبع الموقع (بعد ApiClient)
   getIt.registerLazySingleton<LocationTrackingService>(
     () => LocationTrackingService(getIt<ApiClient>(), getIt<LocationService>()),
+    dispose: (s) => s.dispose(),
   );
   debugPrint('✅ LocationTrackingService registered');
   
@@ -241,6 +287,15 @@ Future<void> configureDependencies() async {
     () => CheckOutUseCase(getIt<AttendanceRepository>()),
   );
   
+  // 🔐 Secure Use Cases (Enterprise Security)
+  getIt.registerLazySingleton<CheckInSecureUseCase>(
+    () => CheckInSecureUseCase(getIt<AttendanceRepository>()),
+  );
+  
+  getIt.registerLazySingleton<CheckOutSecureUseCase>(
+    () => CheckOutSecureUseCase(getIt<AttendanceRepository>()),
+  );
+  
   getIt.registerLazySingleton<GetAttendanceHistoryUseCase>(
     () => GetAttendanceHistoryUseCase(getIt<AttendanceRepository>()),
   );
@@ -249,7 +304,7 @@ Future<void> configureDependencies() async {
     () => GetTodayAttendanceUseCase(getIt<AttendanceRepository>()),
   );
   
-  debugPrint('✅ All Use Cases registered');
+  debugPrint('✅ All Use Cases registered (including Secure Use Cases)');
   
   // Blocs
   debugPrint('🔧 Registering Blocs...');
@@ -274,10 +329,11 @@ Future<void> configureDependencies() async {
     rethrow;
   }
   
+  // 🔐 AttendanceBloc with Enterprise Security
   getIt.registerFactory<AttendanceBloc>(
     () => AttendanceBloc(
-      checkInUseCase: getIt<CheckInUseCase>(),
-      checkOutUseCase: getIt<CheckOutUseCase>(),
+      checkInSecureUseCase: getIt<CheckInSecureUseCase>(),
+      checkOutSecureUseCase: getIt<CheckOutSecureUseCase>(),
       getHistoryUseCase: getIt<GetAttendanceHistoryUseCase>(),
       getTodayAttendanceUseCase: getIt<GetTodayAttendanceUseCase>(),
       locationService: getIt<LocationService>(),
@@ -323,6 +379,58 @@ Future<void> configureDependencies() async {
   
   getIt.registerFactory<TasksBloc>(
     () => TasksBloc(getIt<TasksRepository>()),
+  );
+
+  // Bank Accounts feature
+  getIt.registerLazySingleton<BankAccountsRemoteDataSource>(
+    () => BankAccountsRemoteDataSource(getIt<ApiClient>()),
+  );
+  
+  getIt.registerLazySingleton<BankAccountsRepository>(
+    () => BankAccountsRepositoryImpl(getIt<BankAccountsRemoteDataSource>()),
+  );
+  
+  getIt.registerFactory<BankAccountsBloc>(
+    () => BankAccountsBloc(getIt<BankAccountsRepository>()),
+  );
+
+  // Debts feature
+  getIt.registerLazySingleton<DebtsRemoteDataSource>(
+    () => DebtsRemoteDataSource(getIt<ApiClient>()),
+  );
+  
+  getIt.registerLazySingleton<DebtsRepository>(
+    () => DebtsRepositoryImpl(getIt<DebtsRemoteDataSource>()),
+  );
+  
+  getIt.registerFactory<DebtsBloc>(
+    () => DebtsBloc(getIt<DebtsRepository>()),
+  );
+
+  // Contracts feature
+  getIt.registerLazySingleton<ContractsRemoteDataSource>(
+    () => ContractsRemoteDataSource(getIt<ApiClient>()),
+  );
+  
+  getIt.registerLazySingleton<ContractsRepository>(
+    () => ContractsRepositoryImpl(getIt<ContractsRemoteDataSource>()),
+  );
+  
+  getIt.registerFactory<ContractsBloc>(
+    () => ContractsBloc(getIt<ContractsRepository>()),
+  );
+
+  // EOS - End of Service feature
+  getIt.registerLazySingleton<EosRemoteDataSource>(
+    () => EosRemoteDataSource(getIt<ApiClient>()),
+  );
+  
+  getIt.registerLazySingleton<EosRepository>(
+    () => EosRepositoryImpl(getIt<EosRemoteDataSource>()),
+  );
+  
+  getIt.registerFactory<EosBloc>(
+    () => EosBloc(getIt<EosRepository>()),
   );
 
   debugPrint('✅ All Blocs registered');

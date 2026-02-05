@@ -353,6 +353,26 @@ export class TasksService {
             throw new NotFoundException('المهمة غير موجودة');
         }
 
+        // 🔒 Security: Check if user has permission to update this task
+        // Allow: task creator, assignee, watchers, or Admin/HR/Manager roles
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+            select: { role: true },
+        });
+
+        const isAdmin = ['ADMIN', 'HR', 'MANAGER'].includes(user?.role || '');
+        const isCreator = existing.createdById === userId;
+        const isAssignee = existing.assigneeId === userId;
+
+        // Check if user is a watcher
+        const isWatcher = await this.prisma.taskWatcher.findFirst({
+            where: { taskId: id, userId },
+        });
+
+        if (!isAdmin && !isCreator && !isAssignee && !isWatcher) {
+            throw new ForbiddenException('ليس لديك صلاحية لتعديل هذه المهمة');
+        }
+
         // Track changes for activity log
         const changes: { field: string; oldVal: any; newVal: any }[] = [];
 

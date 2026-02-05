@@ -22,17 +22,17 @@ export class DataUpdateService {
   /**
    * إنشاء طلب تحديث بيانات
    */
-  async createUpdateRequest(userId: string, data: CreateUpdateRequestDto) {
-    // التحقق من وجود المستخدم
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+  async createUpdateRequest(userId: string, companyId: string, data: CreateUpdateRequestDto) {
+    // 🔒 Security: Verify user belongs to same company
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, companyId },
       include: {
         registeredDevices: { where: { status: DeviceStatus.ACTIVE } },
       },
     });
 
     if (!user) {
-      throw new NotFoundException('المستخدم غير موجود');
+      throw new NotFoundException('المستخدم غير موجود أو لا ينتمي لشركتك');
     }
 
     // التحقق من عدم وجود طلب معلق
@@ -96,7 +96,11 @@ export class DataUpdateService {
   /**
    * الحصول على طلبات المستخدم
    */
-  async getMyRequests(userId: string) {
+  async getMyRequests(userId: string, companyId: string) {
+    // 🔒 Security: Filter by userId AND verify company ownership
+    const user = await this.prisma.user.findFirst({ where: { id: userId, companyId } });
+    if (!user) throw new ForbiddenException('لا تملك صلاحية الوصول');
+
     return this.prisma.dataUpdateRequest.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
@@ -106,7 +110,11 @@ export class DataUpdateService {
   /**
    * إلغاء طلب معلق
    */
-  async cancelRequest(userId: string, requestId: string) {
+  async cancelRequest(userId: string, companyId: string, requestId: string) {
+    // 🔒 Security: Verify user belongs to company
+    const user = await this.prisma.user.findFirst({ where: { id: userId, companyId } });
+    if (!user) throw new ForbiddenException('لا تملك صلاحية الوصول');
+
     const request = await this.prisma.dataUpdateRequest.findFirst({
       where: { id: requestId, userId, status: UpdateRequestStatus.PENDING },
     });
@@ -128,16 +136,26 @@ export class DataUpdateService {
   /**
    * قائمة الطلبات المعلقة
    */
-  async getPendingRequests() {
+  async getPendingRequests(companyId: string) {
+    // 🔒 Security: Filter by companyId through user relation
+    const companyUserIds = await this.prisma.user.findMany({
+      where: { companyId },
+      select: { id: true },
+    });
+    const userIds = companyUserIds.map(u => u.id);
+
     const requests = await this.prisma.dataUpdateRequest.findMany({
-      where: { status: UpdateRequestStatus.PENDING },
+      where: {
+        status: UpdateRequestStatus.PENDING,
+        userId: { in: userIds }, // 🔒 Only users from same company
+      },
       orderBy: { createdAt: 'asc' },
     });
 
-    // جلب بيانات المستخدمين
-    const userIds = [...new Set(requests.map(r => r.userId))];
+    // جلب بيانات المستخدمين (use Set to get unique IDs from requests)
+    const requestUserIds = [...new Set(requests.map(r => r.userId))];
     const users = await this.prisma.user.findMany({
-      where: { id: { in: userIds } },
+      where: { id: { in: requestUserIds } },
       select: {
         id: true,
         firstName: true,
@@ -159,13 +177,19 @@ export class DataUpdateService {
   /**
    * الحصول على تفاصيل الطلب مع بيانات المستخدم
    */
-  async getRequestDetails(requestId: string) {
+  async getRequestDetails(requestId: string, companyId: string) {
     const request = await this.prisma.dataUpdateRequest.findUnique({
       where: { id: requestId },
+      include: { user: { select: { companyId: true } } },
     });
 
     if (!request) {
       throw new NotFoundException('الطلب غير موجود');
+    }
+
+    // 🔒 Security: Verify request belongs to same company
+    if ((request as any).user?.companyId !== companyId) {
+      throw new ForbiddenException('لا تملك صلاحية الوصول لهذا الطلب');
     }
 
     // جلب بيانات المستخدم
@@ -206,13 +230,19 @@ export class DataUpdateService {
   /**
    * الموافقة على الطلب
    */
-  async approveRequest(requestId: string, adminId: string, note?: string) {
+  async approveRequest(requestId: string, companyId: string, adminId: string, note?: string) {
     const request = await this.prisma.dataUpdateRequest.findUnique({
       where: { id: requestId },
+      include: { user: { select: { companyId: true } } },
     });
 
     if (!request) {
       throw new NotFoundException('الطلب غير موجود');
+    }
+
+    // 🔒 Security: Verify request belongs to same company
+    if ((request as any).user?.companyId !== companyId) {
+      throw new ForbiddenException('لا تملك صلاحية الموافقة على هذا الطلب');
     }
 
     if (request.status !== UpdateRequestStatus.PENDING) {
@@ -249,13 +279,19 @@ export class DataUpdateService {
   /**
    * رفض الطلب
    */
-  async rejectRequest(requestId: string, adminId: string, reason: string) {
+  async rejectRequest(requestId: string, companyId: string, adminId: string, reason: string) {
     const request = await this.prisma.dataUpdateRequest.findUnique({
       where: { id: requestId },
+      include: { user: { select: { companyId: true } } },
     });
 
     if (!request) {
       throw new NotFoundException('الطلب غير موجود');
+    }
+
+    // 🔒 Security: Verify request belongs to same company
+    if ((request as any).user?.companyId !== companyId) {
+      throw new ForbiddenException('لا تملك صلاحية رفض هذا الطلب');
     }
 
     if (request.status !== UpdateRequestStatus.PENDING) {
@@ -286,14 +322,23 @@ export class DataUpdateService {
   /**
    * قائمة جميع الطلبات مع فلترة
    */
-  async getAllRequests(filters?: {
+  async getAllRequests(companyId: string, filters?: {
     status?: UpdateRequestStatus;
     userId?: string;
     requestType?: UpdateRequestType;
     page?: number;
     limit?: number;
   }) {
-    const where: any = {};
+    // 🔒 Security: Get only users from this company first
+    const companyUserIds = await this.prisma.user.findMany({
+      where: { companyId },
+      select: { id: true },
+    });
+    const companyUserIdsList = companyUserIds.map(u => u.id);
+
+    const where: any = {
+      userId: { in: companyUserIdsList }, // 🔒 Only requests from same company
+    };
 
     if (filters?.status) where.status = filters.status;
     if (filters?.userId) where.userId = filters.userId;
@@ -313,9 +358,9 @@ export class DataUpdateService {
     ]);
 
     // جلب بيانات المستخدمين
-    const userIds = [...new Set(requests.map(r => r.userId))];
+    const uniqueUserIds = [...new Set(requests.map(r => r.userId))];
     const users = await this.prisma.user.findMany({
-      where: { id: { in: userIds } },
+      where: { id: { in: uniqueUserIds } },
       select: {
         id: true,
         firstName: true,

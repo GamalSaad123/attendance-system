@@ -306,8 +306,11 @@ export class UsersService {
     return { message: 'تم تعطيل المستخدم بنجاح' };
   }
 
-  async activate(id: string) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
+  async activate(id: string, companyId: string) {
+    // 🔒 Security: Verify user belongs to this company
+    const user = await this.prisma.user.findFirst({
+      where: { id, companyId }
+    });
 
     if (!user) {
       throw new NotFoundException('المستخدم غير موجود');

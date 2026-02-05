@@ -252,7 +252,7 @@ class PostCard extends StatelessWidget {
     return Row(
       children: topReactions.map((r) {
         return Padding(
-          padding: const EdgeInsets.only(left: 2),
+          padding: const EdgeInsetsDirectional.only(start: 2),
           child: Text(
             _getReactionEmoji(r.type),
             style: const TextStyle(fontSize: 16),

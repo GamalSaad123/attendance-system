@@ -131,6 +131,11 @@ class LocationTrackingService {
     }
   }
 
+  /// تنظيف الموارد (Forensic Cleanup)
+  Future<void> dispose() async {
+    await stopTracking();
+  }
+
   /// هل التتبع يعمل؟
   bool get isTracking => _isTracking;
 }

@@ -137,8 +137,13 @@ export default function BonusManagementPage() {
   const [convertDialog, setConvertDialog] = useState<{ open: boolean; employee: any | null }>({ open: false, employee: null });
   const [modifyAmount, setModifyAmount] = useState(0);
   const [modifyReason, setModifyReason] = useState('');
+  const [modifyDeductionType, setModifyDeductionType] = useState<'LATE' | 'ABSENCE' | 'EARLY'>('LATE');
   const [leaveDays, setLeaveDays] = useState(1);
   const [leaveType, setLeaveType] = useState('annual');
+
+  // ✅ NEW: State for period selection
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>('');
+
 
   const queryClient = useQueryClient();
 
@@ -351,11 +356,28 @@ export default function BonusManagementPage() {
 
   // ============= معاينة خصومات الحضور والسلف =============
 
+  // ✅ NEW: جلب الفترات المتاحة
+  const { data: periodsData } = useQuery({
+    queryKey: ['payroll-periods'],
+    queryFn: () => api.get('/payroll-periods'),
+  });
+
+  // تعيين الفترة الافتراضية عند تحميل البيانات
+  useEffect(() => {
+    const periods = Array.isArray(periodsData) ? periodsData : [];
+    if (periods?.length && !selectedPeriodId) {
+      setSelectedPeriodId(periods[0].id);
+    }
+  }, [periodsData, selectedPeriodId]);
+
+
   // جلب معاينة خصومات الحضور
   const { data: attendanceDeductions, isLoading: loadingAttendanceDeductions } = useQuery({
-    queryKey: ['attendance-deductions-preview'],
-    queryFn: () => api.get('/payroll-adjustments/attendance-deductions-preview'),
+    queryKey: ['attendance-deductions-preview', selectedPeriodId],
+    queryFn: () => api.get(`/payroll-adjustments/attendance-deductions-preview${selectedPeriodId ? `?periodId=${selectedPeriodId}` : ''}`),
+    enabled: !!selectedPeriodId,
   });
+
 
 
   // جلب معاينة خصومات الإجازات (مرضى + بدون راتب)
@@ -588,6 +610,25 @@ export default function BonusManagementPage() {
           </Typography>
         </Alert>
 
+        {/* ✅ NEW: اختيار الفترة */}
+        <Box sx={{ mb: 3 }}>
+          <FormControl size="small" sx={{ minWidth: 250 }}>
+            <InputLabel>اختر الفترة</InputLabel>
+            <Select
+              value={selectedPeriodId}
+              onChange={(e) => setSelectedPeriodId(e.target.value as string)}
+              label="اختر الفترة"
+            >
+              {(Array.isArray(periodsData) ? periodsData : []).map((period: any) => (
+                <MenuItem key={period.id} value={period.id}>
+                  {period.month}/{period.year} ({new Date(period.startDate).toLocaleDateString('ar-SA')} - {new Date(period.endDate).toLocaleDateString('ar-SA')})
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </Box>
+
+
         {loadingAttendanceDeductions ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
             <CircularProgress />
@@ -658,7 +699,37 @@ export default function BonusManagementPage() {
                           {formatCurrency(emp.lateDeduction)}
                         </Typography>
                       </TableCell>
-                      <TableCell align="center">{emp.absentDays} يوم</TableCell>
+                      <TableCell align="center">
+                        <Tooltip
+                          title={
+                            emp.breakdown ? (
+                              <Box sx={{ p: 1, textAlign: 'right' }}>
+                                <Typography variant="caption" display="block">
+                                  <strong>مصدر أيام العمل:</strong> {emp.breakdown.workingDaysSource}
+                                </Typography>
+                                <Typography variant="caption" display="block">
+                                  <strong>أيام العمل في الفترة:</strong> {emp.breakdown.workingDaysInPeriod}
+                                </Typography>
+                                <Typography variant="caption" display="block">
+                                  <strong>سجلات الحضور:</strong> {emp.breakdown.attendanceRecordsCount}
+                                </Typography>
+                                <Typography variant="caption" display="block">
+                                  <strong>الإجازات المعتمدة:</strong> {emp.breakdown.approvedLeavesCount}
+                                </Typography>
+                                <Typography variant="caption" display="block" sx={{ mt: 1, fontWeight: 'bold', color: 'primary.light' }}>
+                                  {emp.breakdown.calculation}
+                                </Typography>
+                              </Box>
+                            ) : 'لا توجد تفاصيل'
+                          }
+                          arrow
+                          placement="top"
+                        >
+                          <Box sx={{ cursor: 'help', textDecoration: 'underline', textDecorationStyle: 'dotted' }}>
+                            {emp.absentDays} يوم
+                          </Box>
+                        </Tooltip>
+                      </TableCell>
                       <TableCell align="center">
                         <Typography color="warning.dark" fontWeight="bold">
                           {formatCurrency(emp.absenceDeduction)}
@@ -668,27 +739,71 @@ export default function BonusManagementPage() {
                       <TableCell align="center">
                         <Chip
                           label={formatCurrency(emp.totalDeduction)}
-                          color="error"
+                          color={emp.waivedAmount > 0 ? 'success' : 'error'}
                           size="small"
                         />
+                        {emp.waivedAmount > 0 && (
+                          <Typography variant="caption" color="success.main" display="block">
+                            تم إلغاء {formatCurrency(emp.waivedAmount)}
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell align="center">
-                        {/* إلغاء الخصم بالكامل */}
-                        <Tooltip title="إلغاء الخصم">
-                          <IconButton
-                            color="error"
-                            size="small"
-                            disabled={waiveDeductionMutation.isPending}
-                            onClick={() => waiveDeductionMutation.mutate({
-                              employeeId: emp.employeeId,
-                              deductionType: emp.lateDeduction > emp.absenceDeduction ? 'LATE' : 'ABSENCE',
-                              originalAmount: emp.totalDeduction,
-                              reason: 'إلغاء الخصم من مركز تعديلات الرواتب',
-                            })}
-                          >
-                            <RejectIcon />
-                          </IconButton>
-                        </Tooltip>
+                        {/* إلغاء خصم التأخير */}
+                        {emp.lateDeduction > 0 && (
+                          <Tooltip title="إلغاء خصم التأخير">
+                            <IconButton
+                              color="error"
+                              size="small"
+                              disabled={waiveDeductionMutation.isPending}
+                              onClick={() => waiveDeductionMutation.mutate({
+                                employeeId: emp.employeeId,
+                                deductionType: 'LATE',
+                                originalAmount: emp.lateDeduction,
+                                reason: 'إلغاء خصم التأخير من مركز تعديلات الرواتب',
+                              })}
+                            >
+                              <Typography variant="caption" sx={{ fontSize: '10px' }}>تأخير</Typography>
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                        {/* إلغاء خصم الغياب */}
+                        {emp.absenceDeduction > 0 && (
+                          <Tooltip title="إلغاء خصم الغياب">
+                            <IconButton
+                              color="warning"
+                              size="small"
+                              disabled={waiveDeductionMutation.isPending}
+                              onClick={() => waiveDeductionMutation.mutate({
+                                employeeId: emp.employeeId,
+                                deductionType: 'ABSENCE',
+                                originalAmount: emp.absenceDeduction,
+                                reason: 'إلغاء خصم الغياب من مركز تعديلات الرواتب',
+                              })}
+                            >
+                              <Typography variant="caption" sx={{ fontSize: '10px' }}>غياب</Typography>
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                        {/* إلغاء خصم الخروج المبكر */}
+                        {emp.earlyDeduction > 0 && (
+                          <Tooltip title="إلغاء خصم الخروج المبكر">
+                            <IconButton
+                              color="info"
+                              size="small"
+                              disabled={waiveDeductionMutation.isPending}
+                              onClick={() => waiveDeductionMutation.mutate({
+                                employeeId: emp.employeeId,
+                                deductionType: 'EARLY',
+                                originalAmount: emp.earlyDeduction,
+                                reason: 'إلغاء خصم الخروج المبكر من مركز تعديلات الرواتب',
+                              })}
+                            >
+                              <Typography variant="caption" sx={{ fontSize: '10px' }}>مبكر</Typography>
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                        <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
                         {/* تعديل المبلغ */}
                         <Tooltip title="تعديل المبلغ">
                           <IconButton
@@ -696,8 +811,20 @@ export default function BonusManagementPage() {
                             size="small"
                             onClick={() => {
                               setModifyDialog({ open: true, employee: emp });
-                              // ✅ استخدام المبلغ الأصلي (grossDeduction) أو totalDeduction
-                              setModifyAmount(emp.grossDeduction || emp.totalDeduction || 0);
+                              // ✅ FIX: تحديد نوع الخصم والمبلغ بناءً على أول خصم موجود
+                              if (emp.lateDeduction > 0) {
+                                setModifyDeductionType('LATE');
+                                setModifyAmount(emp.lateDeduction);
+                              } else if (emp.absenceDeduction > 0) {
+                                setModifyDeductionType('ABSENCE');
+                                setModifyAmount(emp.absenceDeduction);
+                              } else if (emp.earlyDeduction > 0) {
+                                setModifyDeductionType('EARLY');
+                                setModifyAmount(emp.earlyDeduction);
+                              } else {
+                                setModifyDeductionType('LATE');
+                                setModifyAmount(0);
+                              }
                             }}
                           >
                             <EditIcon />
@@ -731,6 +858,97 @@ export default function BonusManagementPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+
+            {/* ✅ NEW: قسم الديون المُرحّلة من الشهور السابقة */}
+            {(attendanceDeductions as any)?.deferredDebts?.length > 0 && (
+              <Box sx={{ mt: 4 }}>
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" fontWeight="bold">
+                    ⏳ ديون مُرحّلة من شهور سابقة
+                  </Typography>
+                  <Typography variant="body2">
+                    هذه خصومات تم تأجيلها من شهور سابقة (بسبب تجاوز حد الخصم أو رصيد سالب) وستُخصم من الراتب الحالي.
+                  </Typography>
+                </Alert>
+
+                <Grid container spacing={2} sx={{ mb: 2 }}>
+                  <Grid item xs={12} md={6}>
+                    <Card sx={{ bgcolor: 'warning.light', color: 'warning.contrastText' }}>
+                      <CardContent>
+                        <Typography variant="body2">عدد الموظفين</Typography>
+                        <Typography variant="h5" fontWeight="bold">
+                          {(attendanceDeductions as any)?.deferredDebtsTotals?.count || 0}
+                        </Typography>
+                      </CardContent>
+                    </Card>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Card sx={{ bgcolor: 'error.light', color: 'error.contrastText' }}>
+                      <CardContent>
+                        <Typography variant="body2">إجمالي الديون المُرحّلة</Typography>
+                        <Typography variant="h5" fontWeight="bold">
+                          {formatCurrency((attendanceDeductions as any)?.deferredDebtsTotals?.total || 0)}
+                        </Typography>
+                      </CardContent>
+                    </Card>
+                  </Grid>
+                </Grid>
+
+                <TableContainer component={Paper}>
+                  <Table>
+                    <TableHead>
+                      <TableRow sx={{ bgcolor: 'warning.50' }}>
+                        <TableCell>الموظف</TableCell>
+                        <TableCell>نوع الدين</TableCell>
+                        <TableCell align="center">المبلغ الأصلي</TableCell>
+                        <TableCell align="center">المدفوع</TableCell>
+                        <TableCell align="center">المتبقي</TableCell>
+                        <TableCell>الوصف</TableCell>
+                        <TableCell>شهر المصدر</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {(attendanceDeductions as any)?.deferredDebts?.map((debt: any) => (
+                        <TableRow key={debt.debtId} hover>
+                          <TableCell>
+                            <Box>
+                              <Typography fontWeight="medium">{debt.employeeName}</Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {debt.employeeCode}
+                              </Typography>
+                            </Box>
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              label={debt.sourceTypeLabel}
+                              size="small"
+                              color={debt.sourceType === 'PAYROLL_NEGATIVE_BALANCE' ? 'error' : 'warning'}
+                            />
+                          </TableCell>
+                          <TableCell align="center">{formatCurrency(debt.originalAmount)}</TableCell>
+                          <TableCell align="center" sx={{ color: 'success.main' }}>
+                            {formatCurrency(debt.paidAmount)}
+                          </TableCell>
+                          <TableCell align="center">
+                            <Typography fontWeight="bold" color="error.main">
+                              {formatCurrency(debt.remainingAmount)}
+                            </Typography>
+                          </TableCell>
+                          <TableCell sx={{ maxWidth: 200 }}>
+                            <Typography variant="body2" noWrap>
+                              {debt.description || '-'}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            {debt.sourceMonth}/{debt.sourceYear}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Box>
+            )}
           </>
         )}
       </TabPanel>
@@ -1913,8 +2131,42 @@ export default function BonusManagementPage() {
           <Typography variant="body1" sx={{ mb: 1 }}>
             <strong>الموظف:</strong> {modifyDialog.employee?.employeeName}
           </Typography>
+          <FormControl fullWidth sx={{ mb: 2 }}>
+            <InputLabel>نوع الخصم</InputLabel>
+            <Select
+              value={modifyDeductionType}
+              label="نوع الخصم"
+              onChange={(e) => {
+                const type = e.target.value as any;
+                setModifyDeductionType(type);
+                // ✅ FIX: تحديث المبلغ بناءً على نوع الخصم المختار
+                const emp = modifyDialog.employee;
+                if (type === 'LATE') {
+                  setModifyAmount(emp?.lateDeduction || 0);
+                } else if (type === 'ABSENCE') {
+                  setModifyAmount(emp?.absenceDeduction || 0);
+                } else if (type === 'EARLY') {
+                  setModifyAmount(emp?.earlyDeduction || 0);
+                }
+              }}
+            >
+              {modifyDialog.employee?.lateDeduction > 0 && (
+                <MenuItem value="LATE">خصم التأخير ({modifyDialog.employee?.lateDeduction?.toFixed(2)} ر.س)</MenuItem>
+              )}
+              {modifyDialog.employee?.absenceDeduction > 0 && (
+                <MenuItem value="ABSENCE">خصم الغياب ({modifyDialog.employee?.absenceDeduction?.toFixed(2)} ر.س)</MenuItem>
+              )}
+              {modifyDialog.employee?.earlyDeduction > 0 && (
+                <MenuItem value="EARLY">خصم الخروج المبكر ({modifyDialog.employee?.earlyDeduction?.toFixed(2)} ر.س)</MenuItem>
+              )}
+            </Select>
+          </FormControl>
           <Typography variant="body1" sx={{ mb: 1 }}>
-            <strong>الخصم الأصلي:</strong> {(modifyDialog.employee?.grossDeduction || modifyDialog.employee?.totalDeduction || 0).toFixed(2)} ر.س
+            <strong>الخصم الأصلي:</strong> {
+              modifyDeductionType === 'LATE' ? modifyDialog.employee?.lateDeduction?.toFixed(2) :
+                modifyDeductionType === 'ABSENCE' ? modifyDialog.employee?.absenceDeduction?.toFixed(2) :
+                  modifyDialog.employee?.earlyDeduction?.toFixed(2)
+            } ر.س
           </Typography>
           {modifyDialog.employee?.waivedAmount > 0 && (
             <Typography variant="body2" color="success.main" sx={{ mb: 2 }}>
@@ -1946,13 +2198,18 @@ export default function BonusManagementPage() {
             variant="contained"
             color="warning"
             disabled={modifyDeductionMutation.isPending || modifyAmount >= (modifyDialog.employee?.grossDeduction || modifyDialog.employee?.totalDeduction || 0) || !modifyReason}
-            onClick={() => modifyDeductionMutation.mutate({
-              employeeId: modifyDialog.employee?.employeeId,
-              deductionType: modifyDialog.employee?.lateDeduction > modifyDialog.employee?.absenceDeduction ? 'LATE' : 'ABSENCE',
-              originalAmount: modifyDialog.employee?.grossDeduction || modifyDialog.employee?.totalDeduction || 0,
-              newAmount: modifyAmount,
-              reason: modifyReason,
-            })}
+            onClick={() => {
+              const originalAmt = modifyDeductionType === 'LATE' ? modifyDialog.employee?.lateDeduction :
+                modifyDeductionType === 'ABSENCE' ? modifyDialog.employee?.absenceDeduction :
+                  modifyDialog.employee?.earlyDeduction;
+              modifyDeductionMutation.mutate({
+                employeeId: modifyDialog.employee?.employeeId,
+                deductionType: modifyDeductionType,
+                originalAmount: originalAmt || 0,
+                newAmount: modifyAmount,
+                reason: modifyReason,
+              });
+            }}
             startIcon={modifyDeductionMutation.isPending ? <CircularProgress size={20} /> : <EditIcon />}
           >
             {modifyDeductionMutation.isPending ? 'جاري الحفظ...' : 'تأكيد التعديل'}

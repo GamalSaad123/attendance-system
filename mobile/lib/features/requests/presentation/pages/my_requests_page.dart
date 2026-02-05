@@ -47,10 +47,11 @@ class _MyRequestsPageState extends State<MyRequestsPage> with SingleTickerProvid
   Future<void> _loadLeaves() async {
     try {
       final apiClient = getIt<ApiClient>();
-      final response = await apiClient.dio.get('/leaves/my-requests');
+      final response = await apiClient.getMyLeavesRequests();
       if (response.statusCode == 200) {
         setState(() {
-          _leaves = response.data['data'] ?? [];
+          final data = response.data;
+          _leaves = data is List ? data : (data['data'] ?? []);
           _loadingLeaves = false;
         });
       }
@@ -62,10 +63,11 @@ class _MyRequestsPageState extends State<MyRequestsPage> with SingleTickerProvid
   Future<void> _loadLetters() async {
     try {
       final apiClient = getIt<ApiClient>();
-      final response = await apiClient.dio.get('/letters/my-requests');
+      final response = await apiClient.getMyLettersRequests();
       if (response.statusCode == 200) {
         setState(() {
-          _letters = response.data['data'] ?? [];
+          final data = response.data;
+          _letters = data is List ? data : (data['data'] ?? []);
           _loadingLetters = false;
         });
       }
@@ -77,10 +79,11 @@ class _MyRequestsPageState extends State<MyRequestsPage> with SingleTickerProvid
   Future<void> _loadAdvances() async {
     try {
       final apiClient = getIt<ApiClient>();
-      final response = await apiClient.dio.get('/advances/my-requests');
+      final response = await apiClient.getMyAdvancesRequests();
       if (response.statusCode == 200) {
         setState(() {
-          _advances = response.data['data'] ?? [];
+          final data = response.data;
+          _advances = data is List ? data : (data['data'] ?? []);
           _loadingAdvances = false;
         });
       }
@@ -92,10 +95,11 @@ class _MyRequestsPageState extends State<MyRequestsPage> with SingleTickerProvid
   Future<void> _loadRaises() async {
     try {
       final apiClient = getIt<ApiClient>();
-      final response = await apiClient.dio.get('/raises/my-requests');
+      final response = await apiClient.getMyRaisesRequests();
       if (response.statusCode == 200) {
         setState(() {
-          _raises = response.data['data'] ?? [];
+          final data = response.data;
+          _raises = data is List ? data : (data['data'] ?? []);
           _loadingRaises = false;
         });
       }

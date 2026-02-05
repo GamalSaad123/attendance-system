@@ -44,12 +44,14 @@ export class SalaryAssignmentsController {
     }
 
     @Get('employee/:id')
+    @Roles('ADMIN', 'HR')  // 🔒 Security: Salary data - authorized roles only
     @ApiOperation({ summary: 'عرض تخصيصات موظف معين' })
     findByEmployee(@Param('id') id: string, @CurrentUser('companyId') companyId: string) {
         return this.service.findByEmployee(id, companyId);
     }
 
     @Get('employee/:id/active')
+    @Roles('ADMIN', 'HR')  // 🔒 Security: Salary data - authorized roles only
     @ApiOperation({ summary: 'عرض التخصيص النشط لموظف معين' })
     findActive(@Param('id') id: string, @CurrentUser('companyId') companyId: string) {
         return this.service.findActive(id, companyId);

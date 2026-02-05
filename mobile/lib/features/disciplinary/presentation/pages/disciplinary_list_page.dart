@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/widgets/premium_widgets.dart';
+import '../../../../core/theme/app_theme.dart';
 import 'package:get_it/get_it.dart';
 import '../../../../core/network/api_client.dart';
 import '../../data/datasources/disciplinary_remote_datasource.dart';
@@ -72,6 +74,7 @@ class _DisciplinaryListViewState extends State<_DisciplinaryListView> {
     }
 
     return Scaffold(
+      backgroundColor: AppTheme.primaryColor,
       appBar: AppBar(
         title: const Text('الجزاءات والتحقيقات'),
         centerTitle: true,
@@ -85,44 +88,46 @@ class _DisciplinaryListViewState extends State<_DisciplinaryListView> {
               backgroundColor: Colors.red.shade700,
             )
           : null,
-      body: BlocConsumer<DisciplinaryCubit, DisciplinaryState>(
-        listener: (context, state) {
-          if (state is DisciplinaryError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(state.message),
-                backgroundColor: Colors.red,
-              ),
-            );
-          }
-        },
-        builder: (context, state) {
-          if (state is DisciplinaryLoading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (state is DisciplinaryCasesLoaded) {
-            if (state.cases.isEmpty) {
-              return _buildEmptyState();
+      body: PremiumFadeView(
+        child: BlocConsumer<DisciplinaryCubit, DisciplinaryState>(
+          listener: (context, state) {
+            if (state is DisciplinaryError) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(state.message),
+                  backgroundColor: Colors.red,
+                ),
+              );
             }
-            return RefreshIndicator(
-              onRefresh: () async => _loadData(),
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-                itemCount: state.cases.length,
-                itemBuilder: (context, index) {
-                  final caseItem = state.cases[index];
-                  return DisciplinaryCaseCard(
-                    caseItem: caseItem,
-                    onTap: () => _navigateToDetail(context, caseItem),
-                  );
-                },
-              ),
-            );
-          }
+          },
+          builder: (context, state) {
+            if (state is DisciplinaryLoading) {
+              return const Center(child: CircularProgressIndicator());
+            }
 
-          return _buildEmptyState();
-        },
+            if (state is DisciplinaryCasesLoaded) {
+              if (state.cases.isEmpty) {
+                return _buildEmptyState();
+              }
+              return RefreshIndicator(
+                onRefresh: () async => _loadData(),
+                child: ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+                  itemCount: state.cases.length,
+                  itemBuilder: (context, index) {
+                    final caseItem = state.cases[index];
+                    return DisciplinaryCaseCard(
+                      caseItem: caseItem,
+                      onTap: () => _navigateToDetail(context, caseItem),
+                    );
+                  },
+                ),
+              );
+            }
+
+            return _buildEmptyState();
+          },
+        ),
       ),
     );
   }

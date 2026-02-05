@@ -77,6 +77,12 @@ export interface EosBreakdown {
     unpaidPenalties: number;        // الجزاءات غير المسددة
     totalDeductions: number;        // إجمالي الخصومات
 
+    // المبلغ النهائي قبل الخصومات
+    totalSettlementBeforeDeductions: number;
+
+    // الراتب المتأخر/الجزء الأخير
+    unpaidSalary?: number;
+
     // المبلغ النهائي
     netSettlement: number;
 }

@@ -36,6 +36,9 @@ export class UsersController {
 
   // ============ Profile Endpoints ============
 
+  @Get('me')
+  @ApiOperation({ summary: 'جلب بيانات المستخدم الحالي' })
+  @ApiResponse({ status: 200, description: 'بيانات المستخدم' })
   async getProfile(
     @CurrentUser('id') userId: string,
     @CurrentUser('companyId') companyId: string,
@@ -137,8 +140,11 @@ export class UsersController {
   @Roles('ADMIN')
   @ApiOperation({ summary: 'تفعيل مستخدم' })
   @ApiResponse({ status: 200, description: 'تم تفعيل المستخدم' })
-  async activate(@Param('id') id: string) {
-    return this.usersService.activate(id);
+  async activate(
+    @Param('id') id: string,
+    @CurrentUser('companyId') companyId: string,
+  ) {
+    return this.usersService.activate(id, companyId);
   }
 
   @Post(':id/reset-face')

@@ -76,7 +76,8 @@ export class EmployeeProfileController {
         @Param('id', ParseUUIDPipe) userId: string,
         @CurrentUser() user: any,
     ) {
-        return this.profileService.getOverview(userId, user.companyId);
+        // 🔒 Security: Pass requesterId for authorization check
+        return this.profileService.getOverview(userId, user.companyId, user.id);
     }
 
     /**
@@ -89,9 +90,11 @@ export class EmployeeProfileController {
         @Query() query: AttendanceQueryDto,
         @CurrentUser() user: any,
     ) {
+        // 🔒 Security: Pass requesterId for authorization check
         return this.profileService.getAttendanceStats(
             userIdOrCode,
             user.companyId,
+            user.id,
             query.startDate,
             query.endDate,
         );
@@ -106,7 +109,8 @@ export class EmployeeProfileController {
         @Param('id') userIdOrCode: string,
         @CurrentUser() user: any,
     ) {
-        return this.profileService.getLeaveHistory(userIdOrCode, user.companyId);
+        // 🔒 Security: Pass requesterId for authorization check
+        return this.profileService.getLeaveHistory(userIdOrCode, user.companyId, user.id);
     }
 
     /**
@@ -118,7 +122,8 @@ export class EmployeeProfileController {
         @Param('id') userIdOrCode: string,
         @CurrentUser() user: any,
     ) {
-        return this.profileService.getSalaryInfo(userIdOrCode, user.companyId);
+        // 🔒 Security: Pass requesterId for authorization check
+        return this.profileService.getSalaryInfo(userIdOrCode, user.companyId, user.id);
     }
 
     /**

@@ -38,6 +38,7 @@ export interface DeductFromSalaryInput {
     maxDeductionPercent?: number;
     sourceId?: string;
     processedBy?: string;
+    dryRun?: boolean;
 }
 
 export interface DeductFromSalaryResult {
@@ -52,6 +53,7 @@ export interface DeductFromSalaryResult {
 
 export interface ManualPaymentInput {
     debtId: string;
+    companyId: string; // 🔒 Security: Required for tenant validation
     amount: number | string | Decimal;
     description?: string;
     processedBy?: string;
@@ -59,6 +61,7 @@ export interface ManualPaymentInput {
 
 export interface WriteOffInput {
     debtId: string;
+    companyId: string; // 🔒 Security: Required for tenant validation
     reason: string;
     processedBy?: string;
 }
@@ -149,7 +152,7 @@ export class EmployeeDebtService {
         let remainingToDeduct = maxDeduction;
         const transactions: DeductFromSalaryResult['transactions'] = [];
 
-        await this.prisma.$transaction(async (tx) => {
+        if (input.dryRun) {
             for (const debt of activeDebts) {
                 if (isZero(remainingToDeduct) || !isPositive(remainingToDeduct)) {
                     break;
@@ -162,43 +165,66 @@ export class EmployeeDebtService {
                     continue;
                 }
 
-                const newBalance = sub(debtBalance, deductAmount);
-                const newStatus = isZero(newBalance) ? DebtStatus.SETTLED : DebtStatus.PARTIALLY_PAID;
-
-                // تحديث الدين
-                await tx.employeeDebtLedger.update({
-                    where: { id: debt.id },
-                    data: {
-                        remainingBalance: newBalance,
-                        status: newStatus,
-                        settledAt: newStatus === DebtStatus.SETTLED ? new Date() : null,
-                    },
-                });
-
-                // إنشاء حركة الخصم
-                await tx.debtTransaction.create({
-                    data: {
-                        debtId: debt.id,
-                        amount: deductAmount,
-                        balanceBefore: debtBalance,
-                        balanceAfter: newBalance,
-                        transactionType: DebtTransactionType.PAYROLL_DEDUCTION,
-                        sourceType: 'PAYROLL',
-                        sourceId: input.sourceId,
-                        description: 'Automatic payroll deduction',
-                        processedBy: input.processedBy,
-                    },
-                });
-
                 transactions.push({
                     debtId: debt.id,
                     amount: deductAmount,
-                    remainingBalance: newBalance,
+                    remainingBalance: sub(debtBalance, deductAmount),
                 });
 
                 remainingToDeduct = sub(remainingToDeduct, deductAmount);
             }
-        });
+        } else {
+            await this.prisma.$transaction(async (tx) => {
+                for (const debt of activeDebts) {
+                    if (isZero(remainingToDeduct) || !isPositive(remainingToDeduct)) {
+                        break;
+                    }
+
+                    const debtBalance = toDecimal(debt.remainingBalance);
+                    const deductAmount = min(remainingToDeduct, debtBalance);
+
+                    if (!isPositive(deductAmount)) {
+                        continue;
+                    }
+
+                    const newBalance = sub(debtBalance, deductAmount);
+                    const newStatus = isZero(newBalance) ? DebtStatus.SETTLED : DebtStatus.PARTIALLY_PAID;
+
+                    // تحديث الدين
+                    await tx.employeeDebtLedger.update({
+                        where: { id: debt.id },
+                        data: {
+                            remainingBalance: newBalance,
+                            status: newStatus,
+                            settledAt: newStatus === DebtStatus.SETTLED ? new Date() : null,
+                        },
+                    });
+
+                    // إنشاء حركة الخصم
+                    await tx.debtTransaction.create({
+                        data: {
+                            debtId: debt.id,
+                            amount: deductAmount,
+                            balanceBefore: debtBalance,
+                            balanceAfter: newBalance,
+                            transactionType: DebtTransactionType.PAYROLL_DEDUCTION,
+                            sourceType: 'PAYROLL',
+                            sourceId: input.sourceId,
+                            description: 'Automatic payroll deduction',
+                            processedBy: input.processedBy,
+                        },
+                    });
+
+                    transactions.push({
+                        debtId: debt.id,
+                        amount: deductAmount,
+                        remainingBalance: newBalance,
+                    });
+
+                    remainingToDeduct = sub(remainingToDeduct, deductAmount);
+                }
+            });
+        }
 
         // حساب إجمالي الديون المتبقية
         const totalDeducted = transactions.reduce(
@@ -229,12 +255,12 @@ export class EmployeeDebtService {
             throw new BadRequestException('Payment amount must be positive');
         }
 
-        const debt = await this.prisma.employeeDebtLedger.findUnique({
-            where: { id: input.debtId },
+        const debt = await this.prisma.employeeDebtLedger.findFirst({
+            where: { id: input.debtId, companyId: input.companyId },
         });
 
         if (!debt) {
-            throw new NotFoundException('Debt not found');
+            throw new NotFoundException('Debt not found or access denied');
         }
 
         if (debt.status === DebtStatus.SETTLED || debt.status === DebtStatus.WRITTEN_OFF) {
@@ -282,12 +308,12 @@ export class EmployeeDebtService {
      * شطب دين
      */
     async writeOffDebt(input: WriteOffInput) {
-        const debt = await this.prisma.employeeDebtLedger.findUnique({
-            where: { id: input.debtId },
+        const debt = await this.prisma.employeeDebtLedger.findFirst({
+            where: { id: input.debtId, companyId: input.companyId },
         });
 
         if (!debt) {
-            throw new NotFoundException('Debt not found');
+            throw new NotFoundException('Debt not found or access denied');
         }
 
         if (debt.status === DebtStatus.SETTLED || debt.status === DebtStatus.WRITTEN_OFF) {
@@ -329,13 +355,13 @@ export class EmployeeDebtService {
     /**
      * إيقاف/استئناف دين مؤقتاً
      */
-    async suspendDebt(debtId: string, suspend: boolean = true) {
-        const debt = await this.prisma.employeeDebtLedger.findUnique({
-            where: { id: debtId },
+    async suspendDebt(debtId: string, companyId: string, suspend: boolean = true) {
+        const debt = await this.prisma.employeeDebtLedger.findFirst({
+            where: { id: debtId, companyId },
         });
 
         if (!debt) {
-            throw new NotFoundException('Debt not found');
+            throw new NotFoundException('Debt not found or access denied');
         }
 
         if (debt.status === DebtStatus.SETTLED || debt.status === DebtStatus.WRITTEN_OFF) {
@@ -436,7 +462,15 @@ export class EmployeeDebtService {
     /**
      * جلب حركات دين معين
      */
-    async getDebtTransactions(debtId: string) {
+    async getDebtTransactions(debtId: string, companyId: string) {
+        // 🔒 Security: Verify debt belongs to same company first
+        const debt = await this.prisma.employeeDebtLedger.findFirst({
+            where: { id: debtId, companyId },
+        });
+        if (!debt) {
+            throw new NotFoundException('Debt not found or access denied');
+        }
+
         return this.prisma.debtTransaction.findMany({
             where: { debtId },
             orderBy: { createdAt: 'desc' },
@@ -471,9 +505,9 @@ export class EmployeeDebtService {
     /**
      * جلب دين معين مع التفاصيل
      */
-    async getDebtById(debtId: string) {
-        const debt = await this.prisma.employeeDebtLedger.findUnique({
-            where: { id: debtId },
+    async getDebtById(debtId: string, companyId: string) {
+        const debt = await this.prisma.employeeDebtLedger.findFirst({
+            where: { id: debtId, companyId },
             include: {
                 employee: {
                     select: {
@@ -491,7 +525,7 @@ export class EmployeeDebtService {
         });
 
         if (!debt) {
-            throw new NotFoundException('Debt not found');
+            throw new NotFoundException('Debt not found or access denied');
         }
 
         return debt;

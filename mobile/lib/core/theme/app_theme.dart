@@ -1,44 +1,45 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
   AppTheme._();
 
-  // ==================== Modern Color Palette ====================
+  // ==================== Official & Premium Palette ====================
   
-  // Primary Colors - Modern Purple
-  static const Color primaryColor = Color(0xFF6C5CE7);
-  static const Color primaryDark = Color(0xFF5B4CC4);
-  static const Color primaryLight = Color(0xFF9D8DF1);
+  // Primary Color - Midnight Navy (Authority & Professionalism)
+  static const Color primaryColor = Color(0xFF0F172A);
+  static const Color primaryDark = Color(0xFF020617);
+  static const Color primaryLight = Color(0xFF1E293B);
   
-  // Secondary Colors - Fresh Teal
-  static const Color secondaryColor = Color(0xFF00CECA);
-  static const Color accentColor = Color(0xFFFF7675);
+  // Accent Color - Muted Champagne (Premium Quality)
+  static const Color accentColor = Color(0xFFC8AA6E);
+  static const Color secondaryColor = Color(0xFF94A3B8); // Slate
   
   // Status Colors
-  static const Color successColor = Color(0xFF00B894);
-  static const Color warningColor = Color(0xFFFDCB6E);
-  static const Color errorColor = Color(0xFFE17055);
-  static const Color infoColor = Color(0xFF74B9FF);
+  static const Color successColor = Color(0xFF10B981);
+  static const Color warningColor = Color(0xFFF59E0B);
+  static const Color errorColor = Color(0xFFEF4444);
+  static const Color infoColor = Color(0xFF3B82F6);
   
   // Background Colors
   static const Color backgroundLight = Color(0xFFF8FAFC);
-  static const Color backgroundDark = Color(0xFF0D1117);
+  static const Color backgroundDark = Color(0xFF0F172A);
   
   // Surface Colors
   static const Color surfaceLight = Color(0xFFFFFFFF);
-  static const Color surfaceDark = Color(0xFF161B22);
+  static const Color surfaceDark = Color(0xFF1E293B);
   
   // Text Colors
-  static const Color textPrimaryLight = Color(0xFF1A1A2E);
-  static const Color textSecondaryLight = Color(0xFF6B7280);
-  static const Color textPrimaryDark = Color(0xFFF0F6FC);
-  static const Color textSecondaryDark = Color(0xFF8B949E);
+  static const Color textPrimaryLight = Color(0xFF1E293B);
+  static const Color textSecondaryLight = Color(0xFF64748B);
+  static const Color textPrimaryDark = Color(0xFFF8FAFC);
+  static const Color textSecondaryDark = Color(0xFF94A3B8);
   
   // ==================== Gradients ====================
   
   static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF6C5CE7), Color(0xFFA29BFE)],
+    colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -88,9 +89,9 @@ class AppTheme {
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        shadowColor: Colors.black.withValues(alpha: 0.08),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: Colors.grey.shade200),
         ),
         color: surfaceLight,
         surfaceTintColor: Colors.transparent,
@@ -100,11 +101,10 @@ class AppTheme {
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
           ),
           backgroundColor: primaryColor,
           foregroundColor: Colors.white,
-          shadowColor: primaryColor.withValues(alpha: 0.3),
           textStyle: GoogleFonts.cairo(
             fontSize: 16,
             fontWeight: FontWeight.w600,
@@ -156,22 +156,22 @@ class AppTheme {
         ),
       ),
       textTheme: GoogleFonts.cairoTextTheme(
-        const TextTheme(
-          displayLarge: TextStyle(color: textPrimaryLight),
-          displayMedium: TextStyle(color: textPrimaryLight),
-          displaySmall: TextStyle(color: textPrimaryLight),
-          headlineLarge: TextStyle(color: textPrimaryLight),
-          headlineMedium: TextStyle(color: textPrimaryLight),
-          headlineSmall: TextStyle(color: textPrimaryLight),
-          titleLarge: TextStyle(color: textPrimaryLight),
-          titleMedium: TextStyle(color: textPrimaryLight),
-          titleSmall: TextStyle(color: textPrimaryLight),
-          bodyLarge: TextStyle(color: textPrimaryLight),
-          bodyMedium: TextStyle(color: textPrimaryLight),
-          bodySmall: TextStyle(color: textSecondaryLight),
-          labelLarge: TextStyle(color: textPrimaryLight),
-          labelMedium: TextStyle(color: textSecondaryLight),
-          labelSmall: TextStyle(color: textSecondaryLight),
+        TextTheme(
+          displayLarge: const TextStyle(color: textPrimaryLight, fontFeatures: [FontFeature.tabularFigures()]),
+          displayMedium: const TextStyle(color: textPrimaryLight, fontFeatures: [FontFeature.tabularFigures()]),
+          displaySmall: const TextStyle(color: textPrimaryLight, fontFeatures: [FontFeature.tabularFigures()]),
+          headlineLarge: const TextStyle(color: textPrimaryLight, fontFeatures: [FontFeature.tabularFigures()]),
+          headlineMedium: const TextStyle(color: textPrimaryLight, fontFeatures: [FontFeature.tabularFigures()]),
+          headlineSmall: const TextStyle(color: textPrimaryLight, fontFeatures: [FontFeature.tabularFigures()]),
+          titleLarge: const TextStyle(color: textPrimaryLight),
+          titleMedium: const TextStyle(color: textPrimaryLight),
+          titleSmall: const TextStyle(color: textPrimaryLight),
+          bodyLarge: const TextStyle(color: textPrimaryLight),
+          bodyMedium: const TextStyle(color: textPrimaryLight),
+          bodySmall: const TextStyle(color: textSecondaryLight),
+          labelLarge: const TextStyle(color: textPrimaryLight),
+          labelMedium: const TextStyle(color: textSecondaryLight),
+          labelSmall: const TextStyle(color: textSecondaryLight),
         ),
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(

@@ -8,6 +8,7 @@ import { FormulaEngineService } from './services/formula-engine.service';
 import { EosService } from '../eos/eos.service';
 import { EosReason } from '../eos/dto/calculate-eos.dto';
 import { PolicyEvaluationContext } from './dto/policy-context.types';
+import { EmployeeDebtService } from '../employee-debt/employee-debt.service';
 import {
     CalculationMethod,
     CalculationSettings,
@@ -62,6 +63,7 @@ export class PayrollCalculationService {
         private eosService: EosService,
         private smartPolicyExecutor: SmartPolicyExecutorService,
         private aiPolicyEvaluator: AIPolicyEvaluatorService,
+        private employeeDebtService: EmployeeDebtService,
     ) { }
 
     // 🔧 Cache for system component IDs to avoid repeated DB lookups
@@ -385,6 +387,8 @@ export class PayrollCalculationService {
                     sickLeavePartialPayPercent: companySettings.sickLeavePartialPayPercent ?? 75,
                     sickLeavePartialPayDays: companySettings.sickLeavePartialPayDays ?? 60,
                     sickLeaveUnpaidDays: companySettings.sickLeaveUnpaidDays ?? 30,
+                    // ✅ FIX: أيام العمل الأسبوعية من إعدادات الشركة
+                    weeklyWorkingDays: companySettings.weeklyWorkingDays ?? 5,
                 };
 
                 mergedSettings = { ...mergedSettings, ...mappedSettings };
@@ -444,14 +448,20 @@ export class PayrollCalculationService {
         const expectedDailyMinutes = getExpectedDailyMinutes(branchConfig);
         const isRamadanActive = branchConfig.ramadanModeEnabled;
 
+        // ✅ FIX: استخدام أقل قيمة بين نهاية الفترة واليوم الحالي
+        // لأن الأيام المستقبلية لا يجب احتسابها كغياب
+        const today = new Date();
+        today.setHours(23, 59, 59, 999);
+        const effectiveEndDate = endDate <= today ? endDate : today;
 
         const attendances = await this.prisma.attendance.findMany({
             where: {
                 userId: employeeId,
                 companyId,
-                date: { gte: startDate, lte: endDate },
+                date: { gte: startDate, lte: effectiveEndDate },
             },
         });
+
 
         let presentDays = 0;
         let absentDays = 0;
@@ -518,9 +528,10 @@ export class PayrollCalculationService {
             }
         }
 
-        // ✅ Fix: حساب أيام العمل المتوقعة في الفترة
-        const workingDays = this.getWorkingDaysInPeriod(startDate, endDate, effectiveWorkingDays);
-        console.log(`🔍 WORKING_DAYS_DEBUG: workingDays=${workingDays}, effectiveWorkingDays=${effectiveWorkingDays}, presentDays=${presentDays}, absentDays=${absentDays}`);
+        // ✅ Fix: حساب أيام العمل المتوقعة في الفترة (حتى اليوم الحالي فقط)
+        const workingDays = this.getWorkingDaysInPeriod(startDate, effectiveEndDate, effectiveWorkingDays);
+        console.log(`🔍 WORKING_DAYS_DEBUG: workingDays=${workingDays}, effectiveWorkingDays=${effectiveWorkingDays}, presentDays=${presentDays}, absentDays=${absentDays}, effectiveEndDate=${effectiveEndDate.toISOString()}`);
+
 
         // ✅ حساب الغياب الحقيقي = أيام العمل - أيام الحضور (مع مراعاة العطلات)
         // لو الموظف مش عنده سجل حضور في يوم عمل، ده يعتبر غياب
@@ -635,7 +646,15 @@ export class PayrollCalculationService {
         const emp = employee as any;
         const branch = emp?.branch as any;
         const department = emp?.department as any;
-        const effectiveWorkingDays = emp?.workingDays || department?.workingDays || branch?.workingDays || '0,1,2,3,4';
+        // ✅ FIX: قراءة أيام العمل من الفرع/القسم/الموظف أو إعدادات الشركة
+        let defaultWorkingDaysStr = '0,1,2,3,4'; // Default fallback
+        if (settings.weeklyWorkingDays) {
+            const numDays = settings.weeklyWorkingDays as number;
+            if (numDays === 5) defaultWorkingDaysStr = '0,1,2,3,4';
+            else if (numDays === 6) defaultWorkingDaysStr = '0,1,2,3,4,6';
+            else defaultWorkingDaysStr = '0,1,2,3,4,5,6';
+        }
+        const effectiveWorkingDays = emp?.workingDays || department?.workingDays || branch?.workingDays || defaultWorkingDaysStr;
         (this as any)._currentEffectiveWorkingDays = effectiveWorkingDays; // For getProRataFactor fallback if needed
 
         // ✅ Use Decimal for all financial calculations
@@ -767,10 +786,16 @@ export class PayrollCalculationService {
         const hourlyRateGeneral = calcHourlyRate(baseSalary, daysInPeriodGeneral, dailyWorkingHours);
 
         const attendanceData = await this.getPeriodAttendanceData(employeeId, companyId, startDate, endDate, settings, effectiveWorkingDays);
-        let presentDays = attendanceData.presentDays || daysInPeriodGeneral;
-        let absentDays = attendanceData.absentDays || 0;
-        let lateMinutes = attendanceData.lateMinutes || 0;
-        console.log(`🔍 RAW_ATTENDANCE_DATA: employeeId=${employeeId}, presentDays=${presentDays}, absentDays=${absentDays}, lateMinutes=${lateMinutes}, attendanceData.lateMinutes=${attendanceData.lateMinutes}`);
+        // 🔧 FIX: 0 is a valid value for presentDays - don't use || operator which treats 0 as falsy
+        // If employee is active during the period, 0 records should mean 0 present days (thus absent).
+        // Only fallback to daysInPeriodGeneral if the system literally has NO attendance history for this employee (e.g. brand new or manual management)
+        let presentDays = attendanceData.presentDays;
+        if (presentDays === undefined || presentDays === null) {
+            presentDays = attendanceData.recordsCount > 0 ? 0 : daysInPeriodGeneral;
+        }
+        let absentDays = attendanceData.absentDays ?? 0;
+        let lateMinutes = attendanceData.lateMinutes ?? 0;
+        console.log(`🔍 RAW_ATTENDANCE_DATA: employeeId=${employeeId}, presentDays=${presentDays}, absentDays=${absentDays}, lateMinutes=${lateMinutes}`);
         let overtimeHours = toDecimal(attendanceData.overtimeHours || 0);
 
         // 2. حساب الخصومات (Absence/Late)
@@ -1182,13 +1207,21 @@ export class PayrollCalculationService {
             for (const el of evaluatedLines) {
                 // 🔧 FIX: لا نضيف البدلات التي موجودة بالفعل في الهيكل (بالكود أو بالنوع)
                 if (existingComponentCodes.has(el.componentCode)) {
-                    this.logger.debug(`Skipping duplicate component from policy: ${el.componentCode} (already in structure)`);
+                    this.logger.debug(`Skipping duplicate component by code: ${el.componentCode}`);
                     continue;
                 }
+
+                // 🔧 FIX: فحص تكرار الاسم المباشر (لمكافآت بونص المتكررة)
+                const existingNames = new Set(calculatedLines.map(l => l.name.toLowerCase()));
+                if (existingNames.has(el.componentName.toLowerCase())) {
+                    this.logger.debug(`Skipping duplicate component by name: ${el.componentName}`);
+                    continue;
+                }
+
                 // 🔧 FIX: فحص نوع البدل (سكن، مواصلات، إلخ) حتى لو الكود مختلف
                 const allowanceType = normalizeAllowanceType(el.componentCode, el.componentName);
                 if (allowanceType && existingAllowanceTypes.has(allowanceType)) {
-                    this.logger.debug(`Skipping duplicate allowance type from policy: ${el.componentName} (${allowanceType} already in structure)`);
+                    this.logger.debug(`Skipping duplicate allowance type: ${el.componentName} (${allowanceType})`);
                     continue;
                 }
                 policyLines.push(el);
@@ -1321,13 +1354,110 @@ export class PayrollCalculationService {
         }
 
         // --- Add System-Calculated Attendance Items (if not already from policy) ---
+        // ✅ FIX: التحقق من وجود الخصومات في السياسات الذكية (بما في ذلك الأكواد المخصصة ATT_DED, ATT_LATE)
         const hasOTFromPolicy = policyLines.some(pl =>
             pl.componentCode === 'OT' ||
             pl.componentCode === 'OVERTIME' ||
             pl.componentCode === 'OVERTIME_EARN'
         );
-        const hasLateFromPolicy = policyLines.some(pl => pl.componentCode === 'LATE' || pl.componentCode === 'LATE_DED');
-        const hasAbsenceFromPolicy = policyLines.some(pl => pl.componentCode === 'ABSENCE' || pl.componentCode === 'ABSENCE_DED');
+        const hasLateFromPolicy = policyLines.some(pl =>
+            pl.componentCode === 'LATE' ||
+            pl.componentCode === 'LATE_DED' ||
+            pl.componentCode === 'ATT_LATE' ||
+            pl.componentCode === 'ATT_EARLY'
+        );
+        const hasAbsenceFromPolicy = policyLines.some(pl =>
+            pl.componentCode === 'ABSENCE' ||
+            pl.componentCode === 'ABSENCE_DED' ||
+            pl.componentCode === 'ATT_DED'
+        );
+
+        // ✅ FIX: Fetch WAIVE_DEDUCTION adjustments using payrollRunId if available
+        let payrollPeriodForWaive: any = null;
+
+        if (payrollRunId) {
+            // Use payrollRunId to get the exact period
+            const payrollRun = await this.prisma.payrollRun.findFirst({
+                where: { id: payrollRunId },
+                select: { periodId: true }
+            });
+            if (payrollRun?.periodId) {
+                payrollPeriodForWaive = await this.prisma.payrollPeriod.findFirst({
+                    where: { id: payrollRun.periodId }
+                });
+            }
+        }
+
+        // Fallback: search by date range if no payrollRunId
+        if (!payrollPeriodForWaive) {
+            payrollPeriodForWaive = await this.prisma.payrollPeriod.findFirst({
+                where: { companyId, startDate: { lte: endDate }, endDate: { gte: startDate } },
+                orderBy: { startDate: 'desc' }
+            });
+        }
+
+        let waivedLateAmount = toDecimal(0);
+        let waivedAbsenceAmount = toDecimal(0);
+        let waivedEarlyAmount = toDecimal(0); // ✅ NEW: Track waived early departure amount
+
+        if (payrollPeriodForWaive) {
+            const waiveAdjustments = await (this.prisma as any).payrollAdjustment.findMany({
+                where: {
+                    employeeId,
+                    companyId,
+                    adjustmentType: 'WAIVE_DEDUCTION',
+                    status: 'POSTED',
+                    payrollPeriodId: payrollPeriodForWaive.id
+                }
+            });
+
+            for (const adj of waiveAdjustments) {
+                const originalAmt = toDecimal(Number(adj.originalAmount || 0));
+                const adjustedAmt = toDecimal(Number(adj.adjustedAmount || 0));
+                this.logger.log(`📝 WAIVE adjustment found: id=${adj.id}, original=${adj.originalAmount}, adjusted=${adj.adjustedAmount}, type=${adj.originalDeductionType}`);
+
+                // ✅ FIX: Use adjustedAmount directly as the new deduction value
+                if (adj.originalDeductionType === 'LATE_DEDUCTION') {
+                    this.logger.log(`🔧 Replacing late deduction: ${toNumber(lateDeduction)} → ${toNumber(adjustedAmt)}`);
+                    lateDeduction = adjustedAmt; // Replace with adjusted value
+                    // Don't add to waivedLateAmount since we're directly replacing
+                } else if (adj.originalDeductionType === 'ABSENCE_DEDUCTION') {
+                    this.logger.log(`🔧 Replacing absence deduction: ${toNumber(absenceDeduction)} → ${toNumber(adjustedAmt)}`);
+                    absenceDeduction = adjustedAmt; // Replace with adjusted value
+                    // Don't add to waivedAbsenceAmount since we're directly replacing
+                } else if (adj.originalDeductionType === 'EARLY_DEPARTURE' || adj.originalDeductionType === 'EARLY_DEDUCTION') {
+                    // ✅ NEW: Handle early departure waive - replace with adjusted value
+                    this.logger.log(`🔧 Replacing early departure deduction: ${toNumber(earlyDepartureDeduction)} → ${toNumber(adjustedAmt)}`);
+                    earlyDepartureDeduction = adjustedAmt; // Replace with adjusted value
+                    // Don't add to waivedEarlyAmount since we're directly replacing
+                } else {
+                    // Generic waive - subtract from all three proportionally  
+                    const waivedAmt = sub(originalAmt, adjustedAmt);
+                    const totalDeductions = add(add(lateDeduction, absenceDeduction), earlyDepartureDeduction);
+                    if (isPositive(totalDeductions)) {
+                        const lateRatio = toNumber(div(lateDeduction, totalDeductions));
+                        const absenceRatio = toNumber(div(absenceDeduction, totalDeductions));
+                        const earlyRatio = toNumber(div(earlyDepartureDeduction, totalDeductions));
+                        waivedLateAmount = add(waivedLateAmount, mul(waivedAmt, toDecimal(lateRatio)));
+                        waivedAbsenceAmount = add(waivedAbsenceAmount, mul(waivedAmt, toDecimal(absenceRatio)));
+                        waivedEarlyAmount = add(waivedEarlyAmount, mul(waivedAmt, toDecimal(earlyRatio)));
+                    } else {
+                        // Fallback: split equally
+                        const splitAmt = div(waivedAmt, toDecimal(3));
+                        waivedLateAmount = add(waivedLateAmount, splitAmt);
+                        waivedAbsenceAmount = add(waivedAbsenceAmount, splitAmt);
+                        waivedEarlyAmount = add(waivedEarlyAmount, splitAmt);
+                    }
+                }
+            }
+
+            this.logger.log(`✅ WAIVE result for ${employeeId}: late=${toNumber(lateDeduction)}, absence=${toNumber(absenceDeduction)}, early=${toNumber(earlyDepartureDeduction)}`);
+        }
+
+        // Apply waived amounts to deductions (only for generic waives)
+        const adjustedLateDeduction = Decimal.max(toDecimal(0), sub(lateDeduction, waivedLateAmount));
+        const adjustedAbsenceDeduction = Decimal.max(toDecimal(0), sub(absenceDeduction, waivedAbsenceAmount));
+        const adjustedEarlyDepartureDeduction = Decimal.max(toDecimal(0), sub(earlyDepartureDeduction, waivedEarlyAmount)); // ✅ NEW
 
         // ✅ Using Decimal comparison and conversion
         if (isPositive(overtimeAmount) && !hasOTFromPolicy) {
@@ -1350,15 +1480,15 @@ export class PayrollCalculationService {
             });
         }
 
-        if (isPositive(lateDeduction) && !hasLateFromPolicy) {
+        if (isPositive(adjustedLateDeduction) && !hasLateFromPolicy) {
             policyLines.push({
                 componentId: systemComponentIds.LATE_DED,
                 componentCode: 'LATE_DED',
                 componentName: 'خصم تأخير',
                 sign: 'DEDUCTION',
-                amount: toNumber(round(lateDeduction)),
+                amount: toNumber(round(adjustedLateDeduction)),
                 units: lateMinutes, // 🔧 عدد الدقائق
-                rate: lateMinutes > 0 ? toNumber(div(lateDeduction, toDecimal(lateMinutes))) : 0, // 🔧 سعر الدقيقة
+                rate: lateMinutes > 0 ? toNumber(div(adjustedLateDeduction, toDecimal(lateMinutes))) : 0, // 🔧 سعر الدقيقة
                 descriptionAr: `خصم تأخير ${lateMinutes} دقيقة`,
                 source: {
                     policyId: 'SYSTEM',
@@ -1370,15 +1500,15 @@ export class PayrollCalculationService {
             });
         }
 
-        if (isPositive(absenceDeduction) && !hasAbsenceFromPolicy) {
+        if (isPositive(adjustedAbsenceDeduction) && !hasAbsenceFromPolicy) {
             policyLines.push({
                 componentId: systemComponentIds.ABSENCE_DED,
                 componentCode: 'ABSENCE_DED',
                 componentName: 'خصم غياب',
                 sign: 'DEDUCTION',
-                amount: toNumber(round(absenceDeduction)),
+                amount: toNumber(round(adjustedAbsenceDeduction)),
                 units: absentDays, // 🔧 عدد أيام الغياب
-                rate: absentDays > 0 ? toNumber(div(absenceDeduction, toDecimal(absentDays))) : 0, // 🔧 سعر اليوم
+                rate: absentDays > 0 ? toNumber(div(adjustedAbsenceDeduction, toDecimal(absentDays))) : 0, // 🔧 سعر اليوم
                 descriptionAr: `خصم غياب ${absentDays} يوم`,
                 source: {
                     policyId: 'SYSTEM',
@@ -1412,15 +1542,15 @@ export class PayrollCalculationService {
                 gosiEligible: false,
             });
         }
-        if (isPositive(earlyDepartureDeduction)) {
+        if (isPositive(adjustedEarlyDepartureDeduction)) {
             policyLines.push({
                 componentId: systemComponentIds.EARLY_DEP_DED,
                 componentCode: 'EARLY_DEP_DED',
                 componentName: 'خصم انصراف مبكر',
                 sign: 'DEDUCTION',
-                amount: toNumber(round(earlyDepartureDeduction)),
+                amount: toNumber(round(adjustedEarlyDepartureDeduction)),
                 units: earlyDepartureMinutes, // 🔧 عدد الدقائق
-                rate: earlyDepartureMinutes > 0 ? toNumber(div(earlyDepartureDeduction, toDecimal(earlyDepartureMinutes))) : 0, // 🔧 سعر الدقيقة
+                rate: earlyDepartureMinutes > 0 ? toNumber(div(adjustedEarlyDepartureDeduction, toDecimal(earlyDepartureMinutes))) : 0, // 🔧 سعر الدقيقة
                 descriptionAr: `خصم انصراف مبكر ${earlyDepartureMinutes} دقيقة`,
                 source: {
                     policyId: 'SYSTEM',
@@ -1465,6 +1595,7 @@ export class PayrollCalculationService {
             ? await (this.prisma as any).payrollAdjustment.findMany({ where: adjustmentWhereClause })
             : [];
 
+        this.logger.log(`📋 Looking for adjustments: periodId=${payrollPeriod?.id}, runId=${activePayrollRun?.id}`);
         this.logger.log(`📋 Found ${allAdjustments.length} adjustments for employee ${employeeId}`);
 
         for (const adj of allAdjustments) {
@@ -1473,13 +1604,15 @@ export class PayrollCalculationService {
             let componentName = adj.description || adj.reason || 'تسوية';
 
             // Handle different adjustment types
-            if (adj.adjustmentType === 'WAIVE_DEDUCTION' || adj.adjustmentType === 'CONVERT_TO_LEAVE') {
-                // إلغاء خصم أو تحويل لإجازة = إضافة للموظف
+            if (adj.adjustmentType === 'WAIVE_DEDUCTION') {
+                // ✅ SKIP: WAIVE_DEDUCTION is now applied directly to late/absence deductions
+                // This prevents double-counting the waived amount
+                continue;
+            } else if (adj.adjustmentType === 'CONVERT_TO_LEAVE') {
+                // تحويل لإجازة = إضافة للموظف (لا يزال يُضاف كـ earning)
                 adjAmount = Number(adj.originalAmount || 0) - Number(adj.adjustedAmount || 0);
                 sign = 'EARNING';
-                componentName = adj.adjustmentType === 'WAIVE_DEDUCTION'
-                    ? `تخفيض خصم: ${adj.reason || ''}`
-                    : `تحويل لإجازة: ${adj.leaveDaysDeducted || 0} يوم`;
+                componentName = `تحويل لإجازة: ${adj.leaveDaysDeducted || 0} يوم`;
             } else if (adj.adjustmentType === 'MANUAL_ADDITION') {
                 // إضافة يدوية
                 adjAmount = Number(adj.adjustedAmount || adj.value || 0);
@@ -1942,12 +2075,17 @@ export class PayrollCalculationService {
         }
 
         // ✅ Final calculations using Decimal
-        const grossSalary = round(policyLines.filter(l => l.sign === 'EARNING' && !l.isEmployerContribution).reduce((s, l) => add(s, toDecimal(l.amount)), ZERO));
-        let totalDeductions = round(policyLines.filter(l => l.sign === 'DEDUCTION' && !l.isEmployerContribution).reduce((s, l) => add(s, toDecimal(l.amount)), ZERO));
+        const earningsLines = policyLines.filter(l => l.sign === 'EARNING' && !l.isEmployerContribution);
+        const deductionLines = policyLines.filter(l => l.sign === 'DEDUCTION' && !l.isEmployerContribution);
+
+        const grossSalary = round(earningsLines.reduce((s, l) => add(s, toDecimal(l.amount)), ZERO));
+        let totalDeductions = round(deductionLines.reduce((s, l) => add(s, toDecimal(l.amount)), ZERO));
 
         // ✅ الحد الأقصى للخصومات من الإعدادات (افتراضي 50% حسب نظام العمل السعودي المادة 91)
-        // ✅ FIX: السقف يُحسب على راتب العقد الكامل (totalSalary) وليس الراتب الأساسي فقط
-        const originalDeductionsBeforeCap = totalDeductions; // ✅ حفظ الخصومات الأصلية قبل تطبيق السقف
+        // ✅ FIX: استخدام الخصومات الأصلية قبل السقف
+        let originalDeductionsBeforeCap = totalDeductions;
+
+        // تطبيق سقف الخصومات (المادة 91): إجمالي الحسومات لا يتجاوز 50% من الراتب (الأساسي + البدلات)
         const deductionCapResult = applyDeductionCap(totalSalary, totalDeductions, settings.maxDeductionPercent || 50);
         let deductionsExceedLimit = deductionCapResult.wasCapped;
         let excessDeductionAmount = deductionCapResult.excessAmount;
@@ -1979,22 +2117,41 @@ export class PayrollCalculationService {
         const netSalaryResult = calculateNetSalary(grossSalary, totalDeductions);
         let netSalary = netSalaryResult.netSalary;
 
-        // ✅ تطبيق التقريب (Rounding) بناءً على الإعدادات
-        // Using Decimal-based roundToNearest utility
-        if (settings.enableSalaryRounding && settings.roundSalaryToNearest > 0) {
-            const roundTo = settings.roundSalaryToNearest;
-            const roundingMethod = settings.salaryRoundingMethod || 'NEAREST';
-            netSalary = roundToNearest(netSalary, roundTo, roundingMethod as any);
-        }
+        // ✅ 8. Automatic Debt/Carry-over Deduction (خصم الديون والخصومات المرحلة)
+        let debtDeductionAmount = ZERO;
+        if (isPositive(netSalary)) {
+            const debtResult = await this.employeeDebtService.deductFromSalary({
+                employeeId,
+                companyId,
+                availableAmount: netSalary,
+                maxDeductionPercent: 50, // Saudi Law Cap: total deductions (including debts) shouldn't exceed 50%
+                processedBy: 'SYSTEM_CALC',
+                dryRun: true,
+            });
 
-        // ✅ تطبيق الحد الأدنى للراتب الصافي
-        const minNetSalaryValue = toDecimal(settings.minNetSalary || 0);
-        if (isPositive(minNetSalaryValue) && netSalary.lt(minNetSalaryValue) && isPositive(netSalary)) {
-            this.logger.warn(`⚠️ Net salary (${toFixed(netSalary)}) below minimum (${toFixed(minNetSalaryValue)}) for employee ${employeeId}`);
-            // يمكن تعديل الخصومات لضمان الحد الأدنى:
-            // const adjustment = sub(minNetSalaryValue, netSalary);
-            // totalDeductions = max(ZERO, sub(totalDeductions, adjustment));
-            // netSalary = minNetSalaryValue;
+            if (isPositive(debtResult.totalDeducted)) {
+                debtDeductionAmount = debtResult.totalDeducted;
+                netSalary = sub(netSalary, debtDeductionAmount);
+                totalDeductions = add(totalDeductions, debtDeductionAmount);
+
+                // Add debt deduction line to payslip
+                policyLines.push({
+                    componentId: 'DEBT_REPAYMENT',
+                    componentCode: 'DEBT_DED',
+                    componentName: 'سداد ديون/خصومات مرحلة (Debt Repayment)',
+                    amount: toNumber(debtDeductionAmount),
+                    sign: 'DEDUCTION',
+                    descriptionAr: `سداد ديون سابقة (${debtResult.transactions.length} دفعات)`,
+                    source: { policyId: 'SYSTEM', policyCode: 'DEBT', ruleId: 'LEDGER', ruleCode: 'REPAYMENT' },
+                });
+
+                trace.push({
+                    step: 'DEBT_DEDUCTION',
+                    description: 'خصم سداد ديون سابقة',
+                    formula: `Deducted ${toFixed(debtDeductionAmount)} SAR from available net`,
+                    result: toNumber(debtDeductionAmount),
+                });
+            }
         }
 
         // معالجة الراتب السلبي (Negative Balance)
