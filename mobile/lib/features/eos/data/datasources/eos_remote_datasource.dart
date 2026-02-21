@@ -135,7 +135,7 @@ class EosRemoteDataSource {
 
   /// Get termination details by ID
   /// Backend returns: EmployeeTermination object directly
-  Future<void> getTerminationById(String id) async {
+  Future<TerminationEntity> getTerminationById(String id) async {
     try {
       final response = await _apiClient.getTerminationById(id);
       

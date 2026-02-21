@@ -413,12 +413,7 @@ class ApiClient {
     return await _dio.get('/payslips/$id');
   }
 
-  // ==================== Bank Accounts endpoints ====================
-
-  /// جلب حساباتي البنكية
-  Future<Response> getMyBankAccounts() async {
-    return await _dio.get('/bank-accounts/my');
-  }
+  // ==================== Bank Accounts (unique helpers) ====================
 
   /// إضافة حساب بنكي
   Future<Response> addBankAccount(Map<String, dynamic> data) async {
@@ -435,19 +430,7 @@ class ApiClient {
     return await _dio.delete('/bank-accounts/$id');
   }
 
-  // ==================== Employee Debts endpoints ====================
-
-  /// جلب ديوني
-  Future<Response> getMyDebts({String? status}) async {
-    final queryParams = <String, dynamic>{};
-    if (status != null) queryParams['status'] = status;
-    return await _dio.get('/employee-debts/my', queryParameters: queryParams);
-  }
-
-  /// إجمالي ديوني النشطة
-  Future<Response> getMyTotalDebts() async {
-    return await _dio.get('/employee-debts/my/total');
-  }
+  // ==================== Employee Debts (unique helpers) ====================
 
   /// تفاصيل دين معين
   Future<Response> getDebtDetails(String id) async {
@@ -457,33 +440,6 @@ class ApiClient {
   /// حركات دين معين
   Future<Response> getDebtLedger(String id) async {
     return await _dio.get('/employee-debts/$id/ledger');
-  }
-
-  // ==================== Contracts endpoints ====================
-
-  /// جلب عقودي
-  Future<Response> getMyContracts() async {
-    return await _dio.get('/contracts/my');
-  }
-
-  /// العقود بانتظار توقيعي
-  Future<Response> getPendingContractsForMe() async {
-    return await _dio.get('/contracts/pending-employee');
-  }
-
-  /// تفاصيل عقد معين
-  Future<Response> getContractById(String id) async {
-    return await _dio.get('/contracts/$id');
-  }
-
-  /// توقيع الموظف على العقد
-  Future<Response> signContract(String id, Map<String, dynamic> data) async {
-    return await _dio.post('/contracts/$id/employee-sign', data: data);
-  }
-
-  /// رفض العقد
-  Future<Response> rejectContract(String id, Map<String, dynamic> data) async {
-    return await _dio.post('/contracts/$id/employee-reject', data: data);
   }
 
   // ==================== Tasks Enhanced endpoints ====================
@@ -865,6 +821,371 @@ class ApiClient {
   Future<Response> cancelTermination(String id) async {
     debugPrint('📤 Cancelling termination $id');
     return await _dio.patch('/eos/terminations/$id/cancel');
+  }
+
+  // ============= Attendance Excuses =============
+
+  /// إنشاء عذر حضور
+  Future<Response> createAttendanceExcuse(Map<String, dynamic> data) async {
+    debugPrint('📤 Creating attendance excuse');
+    return await _dio.post('/attendance-excuses', data: data);
+  }
+
+  /// جلب أعذاري
+  Future<Response> getMyExcuses(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching my excuses');
+    return await _dio.get('/attendance-excuses/my', queryParameters: params);
+  }
+
+  /// جلب عذر بالمعرف
+  Future<Response> getExcuseById(String id) async {
+    debugPrint('📤 Fetching excuse $id');
+    return await _dio.get('/attendance-excuses/$id');
+  }
+
+  /// إلغاء عذر
+  Future<Response> cancelExcuse(String id) async {
+    debugPrint('📤 Cancelling excuse $id');
+    return await _dio.delete('/attendance-excuses/$id');
+  }
+
+  /// جلب الأعذار المعلقة (مدير)
+  Future<Response> getPendingExcuses(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching pending excuses');
+    return await _dio.get('/attendance-excuses/pending', queryParameters: params);
+  }
+
+  /// إحصائيات الأعذار
+  Future<Response> getExcuseStats() async {
+    debugPrint('📤 Fetching excuse stats');
+    return await _dio.get('/attendance-excuses/stats');
+  }
+
+  /// قرار المدير على العذر
+  Future<Response> managerExcuseDecision(String id, String decision, {String? notes}) async {
+    debugPrint('📤 Manager decision on excuse $id: $decision');
+    return await _dio.patch('/attendance-excuses/$id/manager-decision', data: {'decision': decision, 'notes': notes});
+  }
+
+  /// قرار HR على العذر
+  Future<Response> hrExcuseDecision(String id, String decision, {String? notes}) async {
+    debugPrint('📤 HR decision on excuse $id: $decision');
+    return await _dio.patch('/attendance-excuses/$id/hr-decision', data: {'decision': decision, 'notes': notes});
+  }
+
+  // ============= Holidays =============
+
+  /// جلب جميع الإجازات الرسمية
+  Future<Response> getHolidays({int? year}) async {
+    debugPrint('📤 Fetching holidays${year != null ? ' for year $year' : ''}');
+    return await _dio.get('/settings/holidays/all', queryParameters: year != null ? {'year': year} : null);
+  }
+
+  /// جلب إجازات موظف في فترة معينة
+  Future<Response> getEmployeeHolidays(String employeeId, String startDate, String endDate) async {
+    debugPrint('📤 Fetching holidays for employee $employeeId');
+    return await _dio.get('/settings/holidays/employee/$employeeId', queryParameters: {'startDate': startDate, 'endDate': endDate});
+  }
+
+  /// فحص إذا كان يوم إجازة
+  Future<Response> checkHoliday(String date, String employeeId) async {
+    debugPrint('📤 Checking holiday for $date');
+    return await _dio.get('/settings/holidays/check', queryParameters: {'date': date, 'employeeId': employeeId});
+  }
+
+  // ============= Loan Payments =============
+
+  /// جلب أقساط سلفة بالمعرف
+  Future<Response> getLoanPayments(String advanceId) async {
+    debugPrint('📤 Fetching loan payments for advance $advanceId');
+    return await _dio.get('/loan-payments/advance/$advanceId');
+  }
+
+  /// جلب ملخص أقساط سلفة
+  Future<Response> getLoanSummary(String advanceId) async {
+    debugPrint('📤 Fetching loan summary for advance $advanceId');
+    return await _dio.get('/loan-payments/summary/$advanceId');
+  }
+
+  /// جلب السلف النشطة
+  Future<Response> getActiveLoans() async {
+    debugPrint('📤 Fetching active loans');
+    return await _dio.get('/loan-payments/active');
+  }
+
+  // ============= Retro Pay =============
+
+  /// جلب تعديلاتي بأثر رجعي
+  Future<Response> getMyRetroPay() async {
+    debugPrint('📤 Fetching my retro pay');
+    return await _dio.get('/retro-pay/my');
+  }
+
+  // ============= Expense Claims =============
+
+  /// إنشاء مطالبة مصروفات
+  Future<Response> createExpenseClaim(Map<String, dynamic> data) async {
+    debugPrint('📤 Creating expense claim');
+    return await _dio.post('/expense-claims', data: data);
+  }
+
+  /// جلب مطالباتي
+  Future<Response> getMyExpenseClaims(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching my expense claims');
+    return await _dio.get('/expense-claims/my', queryParameters: params);
+  }
+
+  /// جلب مطالبة بالمعرف
+  Future<Response> getExpenseClaimById(String id) async {
+    debugPrint('📤 Fetching expense claim $id');
+    return await _dio.get('/expense-claims/$id');
+  }
+
+  /// إلغاء مطالبة
+  Future<Response> cancelExpenseClaim(String id) async {
+    debugPrint('📤 Cancelling expense claim $id');
+    return await _dio.delete('/expense-claims/$id');
+  }
+
+  /// جلب المطالبات المعلقة (مدير)
+  Future<Response> getPendingExpenseClaims(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching pending expense claims');
+    return await _dio.get('/expense-claims/pending', queryParameters: params);
+  }
+
+  /// الموافقة على مطالبة
+  Future<Response> approveExpenseClaim(String id, {String? notes}) async {
+    debugPrint('📤 Approving expense claim $id');
+    return await _dio.patch('/expense-claims/$id/approve', data: {'notes': notes});
+  }
+
+  /// رفض مطالبة
+  Future<Response> rejectExpenseClaim(String id, {String? notes}) async {
+    debugPrint('📤 Rejecting expense claim $id');
+    return await _dio.patch('/expense-claims/$id/reject', data: {'notes': notes});
+  }
+
+  // ============= Timesheets =============
+
+  /// جلب جداول دوامي
+  Future<Response> getMyTimesheets(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching my timesheets');
+    return await _dio.get('/timesheets/my', queryParameters: params);
+  }
+
+  /// جلب جدول دوام بالمعرف
+  Future<Response> getTimesheetById(String id) async {
+    debugPrint('📤 Fetching timesheet $id');
+    return await _dio.get('/timesheets/$id');
+  }
+
+  /// إنشاء جدول دوام
+  Future<Response> createTimesheet(Map<String, dynamic> data) async {
+    debugPrint('📤 Creating timesheet');
+    return await _dio.post('/timesheets', data: data);
+  }
+
+  /// تقديم جدول دوام للاعتماد
+  Future<Response> submitTimesheet(String id, {String? notes}) async {
+    debugPrint('📤 Submitting timesheet $id');
+    return await _dio.post('/timesheets/$id/submit', data: {'notes': notes});
+  }
+
+  /// حذف جدول دوام
+  Future<Response> deleteTimesheet(String id) async {
+    debugPrint('📤 Deleting timesheet $id');
+    return await _dio.delete('/timesheets/$id');
+  }
+
+  /// إضافة إدخال لجدول دوام
+  Future<Response> addTimesheetEntry(String timesheetId, Map<String, dynamic> entry) async {
+    debugPrint('📤 Adding entry to timesheet $timesheetId');
+    return await _dio.post('/timesheets/$timesheetId/entries', data: entry);
+  }
+
+  /// إحصائيات جداول دوامي
+  Future<Response> getMyTimesheetStats({String? startDate, String? endDate}) async {
+    debugPrint('📤 Fetching my timesheet stats');
+    return await _dio.get('/timesheets/my-stats', queryParameters: {'startDate': startDate, 'endDate': endDate});
+  }
+
+  // ============= KPI =============
+
+  /// جلب مؤشراتي
+  Future<Response> getMyKPIAssignments({String? cycleId}) async {
+    debugPrint('📤 Fetching my KPI assignments');
+    final params = <String, dynamic>{};
+    if (cycleId != null) params['cycleId'] = cycleId;
+    return await _dio.get('/kpi/assignments', queryParameters: params.isNotEmpty ? params : null);
+  }
+
+  /// جلب ملخص مؤشراتي
+  Future<Response> getMyKPISummary({String? cycleId}) async {
+    debugPrint('📤 Fetching my KPI summary');
+    final query = cycleId != null ? '?cycleId=$cycleId' : '';
+    return await _dio.get('/kpi/summary/my$query');
+  }
+
+  /// جلب تفاصيل مؤشر
+  Future<Response> getKPIAssignmentById(String id) async {
+    debugPrint('📤 Fetching KPI assignment $id');
+    return await _dio.get('/kpi/assignments/$id');
+  }
+
+  // ============= AI Chat =============
+
+  /// إرسال رسالة للذكاء الاصطناعي
+  Future<Response> sendAIChatMessage(Map<String, dynamic> data) async {
+    debugPrint('📤 Sending AI chat message');
+    return await _dio.post('/ai/chat', data: data);
+  }
+
+  /// جلب سجل المحادثات
+  Future<Response> getAIChatHistory() async {
+    debugPrint('📤 Fetching AI chat history');
+    return await _dio.get('/ai/chat/history');
+  }
+
+  // ============= Location Tracking =============
+
+  /// جلب موقعي الحالي
+  Future<Response> getMyLocation() async {
+    debugPrint('📤 Fetching my location');
+    return await _dio.get('/location-tracking/my');
+  }
+
+  /// إرسال تحديث موقع
+  Future<Response> updateMyLocation(Map<String, dynamic> data) async {
+    debugPrint('📤 Updating my location');
+    return await _dio.post('/location-tracking/update', data: data);
+  }
+
+  /// جلب سجل مواقعي
+  Future<Response> getMyLocationHistory(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching my location history');
+    return await _dio.get('/location-tracking/my/history', queryParameters: params);
+  }
+
+  /// جلب أحداث خروجي
+  Future<Response> getMyExitEvents({String? date}) async {
+    debugPrint('📤 Fetching my exit events');
+    return await _dio.get('/location-tracking/my/exit-events', queryParameters: date != null ? {'date': date} : null);
+  }
+
+  // ============= Sales Commission =============
+
+  /// جلب عمولاتي
+  Future<Response> getMyCommissions(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching my commissions');
+    return await _dio.get('/payroll-calculation/commission/my', queryParameters: params);
+  }
+
+  /// جلب ملخص عمولاتي
+  Future<Response> getMyCommissionSummary({String? period}) async {
+    debugPrint('📤 Fetching my commission summary');
+    return await _dio.get('/payroll-calculation/commission/my/summary', queryParameters: period != null ? {'period': period} : null);
+  }
+
+  // ============= Workflows =============
+
+  /// جلب مهامي في سير العمل
+  Future<Response> getMyWorkflowTasks(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching my workflow tasks');
+    return await _dio.get('/workflows/my-tasks', queryParameters: params);
+  }
+
+  /// جلب تفاصيل مهمة سير عمل
+  Future<Response> getWorkflowTaskById(String id) async {
+    debugPrint('📤 Fetching workflow task $id');
+    return await _dio.get('/workflows/instances/$id');
+  }
+
+  /// إكمال خطوة في سير العمل
+  Future<Response> completeWorkflowStep(String instanceId, String stepId, Map<String, dynamic> data) async {
+    debugPrint('📤 Completing workflow step $stepId');
+    return await _dio.post('/workflows/instances/$instanceId/steps/$stepId/complete', data: data);
+  }
+
+  // ============= Audit Logs =============
+
+  /// جلب سجلات التدقيق الخاصة بي
+  Future<Response> getMyAuditLogs(Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching my audit logs');
+    return await _dio.get('/audit-logs/my', queryParameters: params);
+  }
+
+  /// جلب تفاصيل سجل تدقيق
+  Future<Response> getAuditLogById(String id) async {
+    debugPrint('📤 Fetching audit log $id');
+    return await _dio.get('/audit-logs/$id');
+  }
+
+  // ============= Custody Audit =============
+
+  /// جلب عهدي
+  Future<Response> getMyCustodies() async {
+    debugPrint('📤 Fetching my custodies');
+    return await _dio.get('/custody/my');
+  }
+
+  /// جلب سجل عهدة
+  Future<Response> getCustodyAuditLog(String assignmentId) async {
+    debugPrint('📤 Fetching custody audit log $assignmentId');
+    return await _dio.get('/custody/assignments/$assignmentId/audit');
+  }
+
+  // ============= Reports =============
+
+  /// جلب التقارير المتاحة
+  Future<Response> getAvailableReports() async {
+    debugPrint('📤 Fetching available reports');
+    return await _dio.get('/reports/available');
+  }
+
+  /// جلب تقرير
+  Future<Response> getReport(String reportId, Map<String, dynamic>? params) async {
+    debugPrint('📤 Fetching report $reportId');
+    return await _dio.get('/reports/$reportId', queryParameters: params);
+  }
+
+  /// جلب ملخصي
+  Future<Response> getMyDashboardSummary() async {
+    debugPrint('📤 Fetching my dashboard summary');
+    return await _dio.get('/reports/my-summary');
+  }
+
+  // ============= AI Predictive =============
+
+  /// جلب التنبؤات
+  Future<Response> getMyPredictions() async {
+    debugPrint('📤 Fetching my predictions');
+    return await _dio.get('/ai/predictions/my');
+  }
+
+  /// جلب تحليل الأداء
+  Future<Response> getPerformanceAnalysis() async {
+    debugPrint('📤 Fetching performance analysis');
+    return await _dio.get('/ai/analysis/performance');
+  }
+
+  // ============= Smart Policies =============
+
+  /// جلب السياسات النشطة
+  Future<Response> getActivePolicies() async {
+    debugPrint('📤 Fetching active policies');
+    return await _dio.get('/policies/active');
+  }
+
+  /// جلب تفاصيل سياسة
+  Future<Response> getPolicyById(String id) async {
+    debugPrint('📤 Fetching policy $id');
+    return await _dio.get('/policies/$id');
+  }
+
+  /// جلب سياساتي المطبقة
+  Future<Response> getMyApplicablePolicies() async {
+    debugPrint('📤 Fetching my applicable policies');
+    return await _dio.get('/policies/my');
   }
 }
 

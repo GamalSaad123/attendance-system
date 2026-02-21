@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -78,6 +79,47 @@ import '../../features/eos/data/datasources/eos_remote_datasource.dart';
 import '../../features/eos/data/repositories/eos_repository_impl.dart';
 import '../../features/eos/domain/repositories/eos_repository.dart';
 import '../../features/eos/presentation/bloc/eos_bloc.dart';
+
+import '../../features/attendance_excuses/data/datasources/excuses_remote_datasource.dart';
+import '../../features/attendance_excuses/presentation/bloc/excuses_bloc.dart';
+
+import '../../features/holidays/data/datasources/holidays_remote_datasource.dart';
+import '../../features/holidays/presentation/bloc/holidays_bloc.dart';
+
+import '../../features/loan_payments/data/datasources/loan_payments_remote_datasource.dart';
+import '../../features/loan_payments/presentation/bloc/loan_payments_bloc.dart';
+
+import '../../features/retro_pay/data/datasources/retro_pay_remote_datasource.dart';
+import '../../features/retro_pay/presentation/bloc/retro_pay_bloc.dart';
+
+import '../../features/expense_claims/data/datasources/expense_claims_remote_datasource.dart';
+import '../../features/expense_claims/presentation/bloc/expense_claims_bloc.dart';
+
+import '../../features/timesheets/data/datasources/timesheets_remote_datasource.dart';
+import '../../features/timesheets/presentation/bloc/timesheets_bloc.dart';
+
+import '../../features/kpi/data/datasources/kpi_remote_datasource.dart';
+import '../../features/kpi/presentation/bloc/kpi_bloc.dart';
+
+import '../../features/ai_chat/data/datasources/ai_chat_remote_datasource.dart';
+import '../../features/ai_chat/presentation/bloc/ai_chat_bloc.dart';
+import '../../features/location_tracking/data/datasources/location_tracking_remote_datasource.dart';
+import '../../features/location_tracking/presentation/bloc/location_tracking_bloc.dart';
+import '../../features/sales_commission/data/datasources/sales_commission_remote_datasource.dart';
+import '../../features/sales_commission/presentation/bloc/sales_commission_bloc.dart';
+import '../../features/workflows/data/datasources/workflows_remote_datasource.dart';
+import '../../features/workflows/presentation/bloc/workflows_bloc.dart';
+
+import '../../features/audit_logs/data/datasources/audit_logs_remote_datasource.dart';
+import '../../features/audit_logs/presentation/bloc/audit_logs_bloc.dart';
+import '../../features/custody_audit/data/datasources/custody_audit_remote_datasource.dart';
+import '../../features/custody_audit/presentation/bloc/custody_audit_bloc.dart';
+import '../../features/reports/data/datasources/reports_remote_datasource.dart';
+import '../../features/reports/presentation/bloc/reports_bloc.dart';
+import '../../features/ai_predictive/data/datasources/ai_predictive_remote_datasource.dart';
+import '../../features/ai_predictive/presentation/bloc/ai_predictive_bloc.dart';
+import '../../features/smart_policies/data/datasources/smart_policies_remote_datasource.dart';
+import '../../features/smart_policies/presentation/bloc/smart_policies_bloc.dart';
 
 final getIt = GetIt.instance;
 
@@ -434,4 +476,148 @@ Future<void> configureDependencies() async {
   );
 
   debugPrint('✅ All Blocs registered');
+
+  // ===== Phase 1 Features =====
+
+  // Attendance Excuses
+  getIt.registerLazySingleton<ExcusesRemoteDataSource>(
+    () => ExcusesRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<ExcusesBloc>(
+    () => ExcusesBloc(getIt<ExcusesRemoteDataSource>()),
+  );
+
+  // Holidays
+  getIt.registerLazySingleton<HolidaysRemoteDataSource>(
+    () => HolidaysRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<HolidaysBloc>(
+    () => HolidaysBloc(getIt<HolidaysRemoteDataSource>()),
+  );
+
+  // Loan Payments
+  getIt.registerLazySingleton<LoanPaymentsRemoteDataSource>(
+    () => LoanPaymentsRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<LoanPaymentsBloc>(
+    () => LoanPaymentsBloc(getIt<LoanPaymentsRemoteDataSource>()),
+  );
+
+  // Retro Pay
+  getIt.registerLazySingleton<RetroPayRemoteDataSource>(
+    () => RetroPayRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<RetroPayBloc>(
+    () => RetroPayBloc(getIt<RetroPayRemoteDataSource>()),
+  );
+
+  debugPrint('✅ Phase 1 features registered');
+
+  // ===== Phase 2 Features =====
+
+  // Expense Claims
+  getIt.registerLazySingleton<ExpenseClaimsRemoteDataSource>(
+    () => ExpenseClaimsRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<ExpenseClaimsBloc>(
+    () => ExpenseClaimsBloc(getIt<ExpenseClaimsRemoteDataSource>()),
+  );
+
+  // Timesheets
+  getIt.registerLazySingleton<TimesheetsRemoteDataSource>(
+    () => TimesheetsRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<TimesheetsBloc>(
+    () => TimesheetsBloc(getIt<TimesheetsRemoteDataSource>()),
+  );
+
+  // KPI
+  getIt.registerLazySingleton<KpiRemoteDataSource>(
+    () => KpiRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<KpiBloc>(
+    () => KpiBloc(getIt<KpiRemoteDataSource>()),
+  );
+
+  debugPrint('✅ Phase 2 features registered');
+
+  // ===== Phase 3 Features =====
+
+  // AI Chat
+  getIt.registerLazySingleton<AiChatRemoteDataSource>(
+    () => AiChatRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<AiChatBloc>(
+    () => AiChatBloc(getIt<AiChatRemoteDataSource>()),
+  );
+
+  // Location Tracking
+  getIt.registerLazySingleton<LocationTrackingRemoteDataSource>(
+    () => LocationTrackingRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<LocationTrackingBloc>(
+    () => LocationTrackingBloc(getIt<LocationTrackingRemoteDataSource>()),
+  );
+
+  // Sales Commission
+  getIt.registerLazySingleton<SalesCommissionRemoteDataSource>(
+    () => SalesCommissionRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<SalesCommissionBloc>(
+    () => SalesCommissionBloc(getIt<SalesCommissionRemoteDataSource>()),
+  );
+
+  // Workflows
+  getIt.registerLazySingleton<WorkflowsRemoteDataSource>(
+    () => WorkflowsRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<WorkflowsBloc>(
+    () => WorkflowsBloc(getIt<WorkflowsRemoteDataSource>()),
+  );
+
+  debugPrint('✅ Phase 3 features registered');
+
+  // ===== Phase 4 Features =====
+
+  // Audit Logs
+  getIt.registerLazySingleton<AuditLogsRemoteDataSource>(
+    () => AuditLogsRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<AuditLogsBloc>(
+    () => AuditLogsBloc(getIt<AuditLogsRemoteDataSource>()),
+  );
+
+  // Custody Audit
+  getIt.registerLazySingleton<CustodyAuditRemoteDataSource>(
+    () => CustodyAuditRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<CustodyAuditBloc>(
+    () => CustodyAuditBloc(getIt<CustodyAuditRemoteDataSource>()),
+  );
+
+  // Reports
+  getIt.registerLazySingleton<ReportsRemoteDataSource>(
+    () => ReportsRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<ReportsBloc>(
+    () => ReportsBloc(getIt<ReportsRemoteDataSource>()),
+  );
+
+  // AI Predictive
+  getIt.registerLazySingleton<AiPredictiveRemoteDataSource>(
+    () => AiPredictiveRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<AiPredictiveBloc>(
+    () => AiPredictiveBloc(getIt<AiPredictiveRemoteDataSource>()),
+  );
+
+  // Smart Policies
+  getIt.registerLazySingleton<SmartPoliciesRemoteDataSource>(
+    () => SmartPoliciesRemoteDataSourceImpl(getIt<ApiClient>()),
+  );
+  getIt.registerFactory<SmartPoliciesBloc>(
+    () => SmartPoliciesBloc(getIt<SmartPoliciesRemoteDataSource>()),
+  );
+
+  debugPrint('✅ All features registered! 🚀');
 }

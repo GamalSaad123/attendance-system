@@ -44,7 +44,7 @@ class BankAccountsRemoteDataSource {
   /// Delete a bank account
   Future<void> deleteBankAccount(String accountId) async {
     try {
-      final response = await _apiClient.deleteBankAccount(accountId);
+      final response = await _apiClient.removeBankAccount(accountId);
       if (response.statusCode != 200 && response.statusCode != 204) {
         throw Exception('Failed to delete bank account: ${response.statusCode}');
       }

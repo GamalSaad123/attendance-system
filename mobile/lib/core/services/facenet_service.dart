@@ -31,6 +31,7 @@ class FaceNetService {
       sendTimeout: const Duration(seconds: 120),
       headers: {
         'Content-Type': 'application/json',
+        if (AppConfig.faceApiKey.isNotEmpty) 'X-Face-Api-Key': AppConfig.faceApiKey,
       },
     ));
     return dio;

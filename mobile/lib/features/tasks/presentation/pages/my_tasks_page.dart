@@ -192,18 +192,18 @@ class _TaskCard extends StatelessWidget {
               ),
 
               // Progress bar
-              if (task.progress > 0) ...[
+              if ((task.progress ?? 0) > 0) ...[
                 const SizedBox(height: 8),
                 LinearProgressIndicator(
-                  value: task.progress / 100,
+                  value: task.progress ?? 0,
                   backgroundColor: Colors.grey[200],
                   valueColor: AlwaysStoppedAnimation(
-                    task.progress == 100 ? Colors.green : AppTheme.primaryColor,
+                    (task.progress ?? 0) >= 1.0 ? Colors.green : AppTheme.primaryColor,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${task.progress}%',
+                  '${((task.progress ?? 0) * 100).toStringAsFixed(0)}%',
                   style: TextStyle(color: Colors.grey[600], fontSize: 12),
                 ),
               ],

@@ -1,6 +1,7 @@
+import 'package:flutter/material.dart';
 import '../../data/models/payslip_model.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/premium_widgets.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/premium_widgets.dart';
 
 class PayslipDetailsPage extends StatelessWidget {
   final PayslipModel payslip;

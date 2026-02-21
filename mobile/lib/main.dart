@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,17 +22,21 @@ import 'features/letters/presentation/bloc/letters_bloc.dart';
 import 'features/raises/presentation/bloc/raises_bloc.dart';
 import 'features/tasks/presentation/bloc/tasks_bloc.dart';
 import 'core/widgets/privacy_curtain.dart';
+import 'core/config/app_config.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   
-  // Initialize Firebase first
-  try {
-    await Firebase.initializeApp();
-    debugPrint('✅ Firebase initialized');
-  } catch (e) {
-    debugPrint('⚠️ Firebase initialization failed: $e');
-    // Continue without Firebase - app should still work
+  // Initialize Firebase (only if enabled in config)
+  if (AppConfig.firebaseEnabled) {
+    try {
+      await Firebase.initializeApp();
+      debugPrint('✅ Firebase initialized');
+    } catch (e) {
+      debugPrint('⚠️ Firebase initialization failed: $e');
+    }
+  } else {
+    debugPrint('ℹ️ Firebase disabled in AppConfig');
   }
   
   try {

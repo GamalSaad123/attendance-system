@@ -87,6 +87,13 @@ class AuthError extends AuthState {
 }
 
 // Bloc
+class AuthBloc extends Bloc<AuthEvent, AuthState> {
+  final LoginUseCase loginUseCase;
+  final LogoutUseCase logoutUseCase;
+  final RefreshTokenUseCase refreshTokenUseCase;
+  final StorageService storageService;
+  final NotificationService notificationService;
+  final AuthRepository authRepository;
 
   AuthBloc({
     required this.loginUseCase,

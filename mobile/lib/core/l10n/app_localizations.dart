@@ -47,6 +47,7 @@ class AppLocalizations {
       'confirm_password': 'تأكيد كلمة المرور',
       
       // Home
+      'my_requests': 'طلباتي',
       'home': 'الرئيسية',
       'welcome': 'مرحباً',
       'today': 'اليوم',
@@ -157,6 +158,7 @@ class AppLocalizations {
       'confirm_password': 'Confirm Password',
       
       // Home
+      'my_requests': 'My Requests',
       'home': 'Home',
       'welcome': 'Welcome',
       'today': 'Today',

@@ -225,6 +225,3 @@ class _AdvancesPageState extends State<AdvancesPage> {
     );
   }
 }
-    );
-  }
-}

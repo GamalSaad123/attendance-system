@@ -19,11 +19,26 @@ class AppConfig {
   /// 
   /// لتغيير الـ URL عند البناء:
   /// flutter build apk --dart-define=API_URL=http://YOUR_IP:3000/api/v1
-  // API URL - hardcoded for production
-  static const String apiBaseUrl = 'http://72.61.239.170/api/v1';
+  // API URL - configurable via dart-define
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'http://72.61.239.170/api/v1',
+  );
   
   /// Face Recognition Service URL - خدمة التعرف على الوجه Python
-  static const String faceRecognitionUrl = 'http://72.61.239.170/face-api';
+  static const String faceRecognitionUrl = String.fromEnvironment(
+    'FACE_API_URL',
+    defaultValue: 'http://72.61.239.170/face-api',
+  );
+
+  /// Optional API key for Face Recognition service (sent as X-Face-Api-Key)
+  static const String faceApiKey = String.fromEnvironment(
+    'FACE_API_KEY',
+    defaultValue: '',
+  );
+
+  /// Base URL for opening uploaded files (derived from API base URL)
+  static String get fileBaseUrl => apiBaseUrl.replaceFirst('/api/v1', '');
   
   /// API Endpoints
   static const String apiVersion = 'v1';
@@ -140,4 +155,3 @@ class EnvironmentConfig {
     }
   }
 }
-
