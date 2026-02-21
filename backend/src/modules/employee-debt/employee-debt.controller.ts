@@ -29,7 +29,37 @@ import { DebtStatus, DebtSourceType } from '@prisma/client';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('employee-debts')
 export class EmployeeDebtController {
-    constructor(private readonly service: EmployeeDebtService) {}
+    constructor(private readonly service: EmployeeDebtService) { }
+
+    // ==========================================
+    // My Debts (Employee Self-Service)
+    // ==========================================
+
+    @Get('my')
+    @Roles('ADMIN', 'HR', 'FINANCE', 'MANAGER', 'EMPLOYEE')  // 🔒 All roles can view their own debts
+    @ApiOperation({ summary: 'ديوني الشخصية' })
+    @ApiQuery({ name: 'status', required: false, enum: DebtStatus })
+    async getMyDebts(
+        @CurrentUser('id') userId: string,
+        @CurrentUser('companyId') companyId: string,
+        @Query('status') status?: DebtStatus,
+    ) {
+        return this.service.getEmployeeDebts(userId, companyId, {
+            status: status ? [status] : undefined,
+            includeTransactions: true,
+        });
+    }
+
+    @Get('my/total')
+    @Roles('ADMIN', 'HR', 'FINANCE', 'MANAGER', 'EMPLOYEE')
+    @ApiOperation({ summary: 'إجمالي ديوني النشطة' })
+    async getMyTotalDebts(
+        @CurrentUser('id') userId: string,
+        @CurrentUser('companyId') companyId: string,
+    ) {
+        const total = await this.service.getTotalActiveDebts(userId, companyId);
+        return { totalActiveDebts: Number(total.toFixed(2)) };
+    }
 
     // ==========================================
     // List All Debts (for Admin Dashboard)
@@ -144,15 +174,23 @@ export class EmployeeDebtController {
     @Get(':id')
     @Roles('ADMIN', 'HR', 'FINANCE')
     @ApiOperation({ summary: 'تفاصيل دين معين' })
-    getDebtById(@Param('id', ParseUUIDPipe) id: string) {
-        return this.service.getDebtById(id);
+    getDebtById(
+        @Param('id', ParseUUIDPipe) id: string,
+        @CurrentUser('companyId') companyId: string,
+    ) {
+        // 🔒 Security: Pass companyId to verify debt belongs to same company
+        return this.service.getDebtById(id, companyId);
     }
 
     @Get(':id/ledger')
     @Roles('ADMIN', 'HR', 'FINANCE')
     @ApiOperation({ summary: 'حركات دين معين' })
-    getDebtLedger(@Param('id', ParseUUIDPipe) id: string) {
-        return this.service.getDebtTransactions(id);
+    getDebtLedger(
+        @Param('id', ParseUUIDPipe) id: string,
+        @CurrentUser('companyId') companyId: string,
+    ) {
+        // 🔒 Security: Pass companyId to verify debt belongs to same company
+        return this.service.getDebtTransactions(id, companyId);
     }
 
     @Post(':id/payment')
@@ -161,10 +199,13 @@ export class EmployeeDebtController {
     makePayment(
         @Param('id', ParseUUIDPipe) id: string,
         @CurrentUser('id') userId: string,
+        @CurrentUser('companyId') companyId: string,
         @Body() dto: ManualPaymentDto,
     ) {
+        // 🔒 Security: Pass companyId to verify debt belongs to same company
         return this.service.makeManualPayment({
             debtId: id,
+            companyId,
             amount: dto.amount,
             description: dto.description,
             processedBy: userId,
@@ -177,10 +218,13 @@ export class EmployeeDebtController {
     writeOff(
         @Param('id', ParseUUIDPipe) id: string,
         @CurrentUser('id') userId: string,
+        @CurrentUser('companyId') companyId: string,
         @Body() dto: WriteOffDto,
     ) {
+        // 🔒 Security: Pass companyId to verify debt belongs to same company
         return this.service.writeOffDebt({
             debtId: id,
+            companyId,
             reason: dto.reason,
             processedBy: userId,
         });
@@ -189,14 +233,22 @@ export class EmployeeDebtController {
     @Patch(':id/suspend')
     @Roles('ADMIN', 'HR')
     @ApiOperation({ summary: 'إيقاف دين مؤقتاً' })
-    suspend(@Param('id', ParseUUIDPipe) id: string) {
-        return this.service.suspendDebt(id, true);
+    suspend(
+        @Param('id', ParseUUIDPipe) id: string,
+        @CurrentUser('companyId') companyId: string,
+    ) {
+        // 🔒 Security: Pass companyId to verify debt belongs to same company
+        return this.service.suspendDebt(id, companyId, true);
     }
 
     @Patch(':id/resume')
     @Roles('ADMIN', 'HR')
     @ApiOperation({ summary: 'استئناف دين موقوف' })
-    resume(@Param('id', ParseUUIDPipe) id: string) {
-        return this.service.suspendDebt(id, false);
+    resume(
+        @Param('id', ParseUUIDPipe) id: string,
+        @CurrentUser('companyId') companyId: string,
+    ) {
+        // 🔒 Security: Pass companyId to verify debt belongs to same company
+        return this.service.suspendDebt(id, companyId, false);
     }
 }

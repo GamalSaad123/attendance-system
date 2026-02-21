@@ -210,6 +210,8 @@ export class PayslipsController {
     async findOne(
         @Param('id') id: string,
         @CurrentUser('companyId') companyId: string,
+        @CurrentUser('id') userId: string,
+        @CurrentUser('role') role: string,
     ) {
         const payslip = await this.prisma.payslip.findFirst({
             where: { id, companyId },
@@ -244,7 +246,14 @@ export class PayslipsController {
             },
         });
 
-        if (!payslip) return null;
+        if (!payslip) {
+            throw new NotFoundException('قسيمة الراتب غير موجودة');
+        }
+
+        // 🔒 Security: Employees can only view their own payslips
+        if (role === 'EMPLOYEE' && payslip.employeeId !== userId) {
+            throw new ForbiddenException('لا يمكنك الوصول لقسيمة راتب موظف آخر');
+        }
 
         // Calculate GOSI from lines
         const gosiEmployeeLines = payslip.lines.filter(l =>
@@ -283,8 +292,26 @@ export class PayslipsController {
     @Header('Content-Type', 'application/pdf')
     async downloadPdf(
         @Param('id') id: string,
+        @CurrentUser('companyId') companyId: string,
+        @CurrentUser('id') userId: string,
+        @CurrentUser('role') role: string,
         @Res() res: Response,
     ) {
+        // 🔒 Security: Verify access to this payslip
+        const payslip = await this.prisma.payslip.findFirst({
+            where: { id, companyId },
+            select: { employeeId: true },
+        });
+
+        if (!payslip) {
+            throw new NotFoundException('قسيمة الراتب غير موجودة');
+        }
+
+        // 🔒 Security: Employees can only download their own payslips
+        if (role === 'EMPLOYEE' && payslip.employeeId !== userId) {
+            throw new ForbiddenException('لا يمكنك تحميل قسيمة راتب موظف آخر');
+        }
+
         const buffer = await this.pdfService.generatePayslipPdf(id);
         res.set({
             'Content-Disposition': `attachment; filename="payslip-${id}.pdf"`,

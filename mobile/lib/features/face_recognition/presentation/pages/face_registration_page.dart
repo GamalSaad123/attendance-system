@@ -324,10 +324,10 @@ class _FaceRegistrationPageState extends State<FaceRegistrationPage> with Widget
           ),
 
           // مؤشر الجودة
-          Positioned(
+          PositionedDirectional(
             top: 100,
-            left: 0,
-            right: 0,
+            start: 0,
+            end: 0,
             child: Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -366,10 +366,10 @@ class _FaceRegistrationPageState extends State<FaceRegistrationPage> with Widget
 
           // شريط الجودة
           if (_faceDetected)
-            Positioned(
+            PositionedDirectional(
               top: 160,
-              left: 50,
-              right: 50,
+              start: 50,
+              end: 50,
               child: Column(
                 children: [
                   Row(
@@ -403,10 +403,10 @@ class _FaceRegistrationPageState extends State<FaceRegistrationPage> with Widget
             ),
 
           // التعليمات
-          Positioned(
+          PositionedDirectional(
             bottom: 140,
-            left: 20,
-            right: 20,
+            start: 20,
+            end: 20,
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -426,10 +426,10 @@ class _FaceRegistrationPageState extends State<FaceRegistrationPage> with Widget
           ),
 
           // زر التسجيل
-          Positioned(
+          PositionedDirectional(
             bottom: 40,
-            left: 0,
-            right: 0,
+            start: 0,
+            end: 0,
             child: Center(
               child: GestureDetector(
                 onTap: _faceDetected && !_isProcessing ? _captureAndRegister : null,

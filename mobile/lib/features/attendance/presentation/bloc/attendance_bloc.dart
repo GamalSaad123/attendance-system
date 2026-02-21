@@ -1,16 +1,18 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/location_tracking_service.dart';
-import '../../../../core/services/security_service.dart';
+import '../../../../core/security/attendance_security_helper.dart';
 import '../../../../core/utils/error_handler.dart';
 import '../../domain/entities/attendance_entity.dart';
-import '../../domain/usecases/check_in_usecase.dart';
-import '../../domain/usecases/check_out_usecase.dart';
+import '../../domain/usecases/secure_attendance_usecases.dart';
 import '../../domain/usecases/get_attendance_history_usecase.dart';
 import '../../domain/usecases/get_today_attendance_usecase.dart';
 
-// Events
+// ==================== Events ====================
+
 abstract class AttendanceEvent extends Equatable {
   const AttendanceEvent();
 
@@ -20,24 +22,43 @@ abstract class AttendanceEvent extends Equatable {
 
 class GetTodayAttendanceEvent extends AttendanceEvent {}
 
-class CheckInEvent extends AttendanceEvent {
+/// حدث تسجيل الحضور الآمن
+/// يدعم التحقق من الوجه مع جميع بيانات الأمان
+class CheckInSecureEvent extends AttendanceEvent {
   final List<double>? faceEmbedding;
   final String? faceImage;
+  final double? faceConfidence;
+  final bool faceVerifiedLocally;
   
-  const CheckInEvent({this.faceEmbedding, this.faceImage});
+  const CheckInSecureEvent({
+    this.faceEmbedding,
+    this.faceImage,
+    this.faceConfidence,
+    this.faceVerifiedLocally = false,
+  });
   
   @override
-  List<Object?> get props => [faceEmbedding, faceImage];
+  List<Object?> get props => [faceEmbedding, faceImage, faceConfidence, faceVerifiedLocally];
 }
 
-class CheckOutEvent extends AttendanceEvent {
+/// حدث تسجيل الانصراف الآمن
+class CheckOutSecureEvent extends AttendanceEvent {
   final List<double>? faceEmbedding;
   final String? faceImage;
+  final double? faceConfidence;
+  final bool faceVerifiedLocally;
+  final String? notes;
   
-  const CheckOutEvent({this.faceEmbedding, this.faceImage});
+  const CheckOutSecureEvent({
+    this.faceEmbedding,
+    this.faceImage,
+    this.faceConfidence,
+    this.faceVerifiedLocally = false,
+    this.notes,
+  });
   
   @override
-  List<Object?> get props => [faceEmbedding, faceImage];
+  List<Object?> get props => [faceEmbedding, faceImage, faceConfidence, faceVerifiedLocally, notes];
 }
 
 class GetAttendanceHistoryEvent extends AttendanceEvent {
@@ -67,7 +88,8 @@ class GetMonthlyStatsEvent extends AttendanceEvent {
   List<Object?> get props => [year, month];
 }
 
-// States
+// ==================== States ====================
+
 abstract class AttendanceState extends Equatable {
   const AttendanceState();
 
@@ -77,7 +99,14 @@ abstract class AttendanceState extends Equatable {
 
 class AttendanceInitial extends AttendanceState {}
 
-class AttendanceLoading extends AttendanceState {}
+class AttendanceLoading extends AttendanceState {
+  final String? message;
+  
+  const AttendanceLoading({this.message});
+  
+  @override
+  List<Object?> get props => [message];
+}
 
 class AttendanceLoaded extends AttendanceState {
   final AttendanceEntity? todayAttendance;
@@ -140,36 +169,57 @@ class AttendanceCheckOutSuccess extends AttendanceState {
 
 class AttendanceError extends AttendanceState {
   final String message;
+  final AttendanceErrorType type;
 
-  const AttendanceError(this.message);
+  const AttendanceError(this.message, {this.type = AttendanceErrorType.general});
 
   @override
-  List<Object?> get props => [message];
+  List<Object?> get props => [message, type];
 }
 
-// Bloc
+enum AttendanceErrorType {
+  general,
+  security,
+  mockLocation,
+  gpsAccuracy,
+  network,
+}
+
+// ==================== Bloc ====================
+
+/// BLoC الحضور مع الأمان الكامل
+/// يجمع بيانات الأمان باستخدام AttendanceSecurityHelper
 class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
-  final CheckInUseCase checkInUseCase;
-  final CheckOutUseCase checkOutUseCase;
+  final CheckInSecureUseCase checkInSecureUseCase;
+  final CheckOutSecureUseCase checkOutSecureUseCase;
   final GetAttendanceHistoryUseCase getHistoryUseCase;
   final GetTodayAttendanceUseCase getTodayAttendanceUseCase;
   final LocationService locationService;
   final LocationTrackingService? locationTrackingService;
+  final AttendanceSecurityHelper securityHelper;
 
   AttendanceEntity? _todayAttendance;
   List<AttendanceEntity> _history = [];
 
   AttendanceBloc({
-    required this.checkInUseCase,
-    required this.checkOutUseCase,
+    required this.checkInSecureUseCase,
+    required this.checkOutSecureUseCase,
     required this.getHistoryUseCase,
     required this.getTodayAttendanceUseCase,
     required this.locationService,
     this.locationTrackingService,
-  }) : super(AttendanceInitial()) {
+    AttendanceSecurityHelper? securityHelper,
+  }) : securityHelper = securityHelper ?? AttendanceSecurityHelper(),
+       super(AttendanceInitial()) {
     on<GetTodayAttendanceEvent>(_onGetTodayAttendance);
-    on<CheckInEvent>(_onCheckIn);
-    on<CheckOutEvent>(_onCheckOut);
+    on<CheckInSecureEvent>(
+      _onCheckInSecure,
+      transformer: droppable(),
+    );
+    on<CheckOutSecureEvent>(
+      _onCheckOutSecure,
+      transformer: droppable(),
+    );
     on<GetAttendanceHistoryEvent>(_onGetHistory);
     on<GetMonthlyStatsEvent>(_onGetMonthlyStats);
   }
@@ -178,7 +228,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
     GetTodayAttendanceEvent event,
     Emitter<AttendanceState> emit,
   ) async {
-    emit(AttendanceLoading());
+    emit(const AttendanceLoading(message: 'جاري تحميل بيانات الحضور...'));
 
     final result = await getTodayAttendanceUseCase();
 
@@ -194,38 +244,73 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
     );
   }
 
-  Future<void> _onCheckIn(
-    CheckInEvent event,
+  /// تسجيل الحضور مع الأمان الكامل
+  Future<void> _onCheckInSecure(
+    CheckInSecureEvent event,
     Emitter<AttendanceState> emit,
   ) async {
-    emit(AttendanceLoading());
+    emit(const AttendanceLoading(message: 'جاري التحقق من الأمان...'));
 
     try {
-      // 🔒 فحص أمني شامل قبل الحضور (Android Native)
-      final securityCheck = await SecurityService.performSecurityCheck();
-      if (securityCheck.shouldBlockAttendance) {
-        emit(AttendanceError(securityCheck.blockReason ?? 'فشل الفحص الأمني. لا يمكن تسجيل الحضور.'));
+      // 🔒 1. فحص أمان الجهاز أولاً
+      final (isSecure, blockReason) = await securityHelper.checkDeviceSecurity();
+      if (!isSecure) {
+        emit(AttendanceError(
+          blockReason ?? 'فشل الفحص الأمني. لا يمكن تسجيل الحضور.',
+          type: AttendanceErrorType.security,
+        ));
         return;
       }
-      
-      // Get current location
+
+      emit(const AttendanceLoading(message: 'جاري تحديد الموقع...'));
+
+      // 📍 2. الحصول على الموقع الحالي
       final location = await locationService.getCurrentLocation();
-
-      // فحص الموقع الوهمي - مفعل
-      if (location.isMockLocation) {
-        final reason = location.mockReason ?? 'موقع وهمي';
-        emit(AttendanceError('تم رصد استخدام موقع وهمي ($reason). لا يمكن تسجيل الحضور.'));
-        return;
-      }
-
-      // Call check-in use case
-      final result = await checkInUseCase(
+      
+      // تحويل LocationResult إلى Position
+      final position = Position(
         latitude: location.latitude,
         longitude: location.longitude,
-        isMockLocation: location.isMockLocation,
-        deviceInfo: 'Flutter Mobile App',
+        accuracy: location.accuracy ?? 0,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+        timestamp: DateTime.now(),
+      );
+
+      // فحص صلاحية الموقع
+      if (!securityHelper.validatePosition(position)) {
+        if (location.isMockLocation) {
+          emit(AttendanceError(
+            'تم رصد استخدام موقع وهمي. لا يمكن تسجيل الحضور.',
+            type: AttendanceErrorType.mockLocation,
+          ));
+        } else {
+          emit(AttendanceError(
+            'دقة GPS ضعيفة. يرجى الانتقال لمكان مفتوح.',
+            type: AttendanceErrorType.gpsAccuracy,
+          ));
+        }
+        return;
+      }
+
+      emit(const AttendanceLoading(message: 'جاري تسجيل الحضور...'));
+
+      // 🔐 3. بناء payload الأمان الكامل (15 حقل)
+      final securityPayload = await securityHelper.buildSecurityPayload(
+        position: position,
         faceEmbedding: event.faceEmbedding,
         faceImage: event.faceImage,
+        faceConfidence: event.faceConfidence,
+        faceVerifiedLocally: event.faceVerifiedLocally,
+      );
+
+      // ✅ 4. إرسال الطلب مع جميع البيانات الأمنية
+      final result = await checkInSecureUseCase(
+        securityPayload: securityPayload,
       );
 
       result.fold(
@@ -241,7 +326,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
             lateMinutes: checkInResult.lateMinutes,
             isLate: checkInResult.isLate,
           ));
-          // Also update the loaded state
+          // تحديث الحالة المحملة أيضاً
           emit(AttendanceLoaded(
             todayAttendance: _todayAttendance,
             history: _history,
@@ -249,42 +334,81 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
         },
       );
     } on LocationException catch (e) {
-      emit(AttendanceError(e.message));
+      emit(AttendanceError(e.message, type: AttendanceErrorType.gpsAccuracy));
     } catch (e) {
-      emit(AttendanceError(ErrorHandler.handleError(e, defaultMessage: 'فشل تسجيل الحضور')));
+      emit(AttendanceError(
+        ErrorHandler.handleError(e, defaultMessage: 'فشل تسجيل الحضور'),
+        type: AttendanceErrorType.general,
+      ));
     }
   }
 
-  Future<void> _onCheckOut(
-    CheckOutEvent event,
+  /// تسجيل الانصراف مع الأمان الكامل
+  Future<void> _onCheckOutSecure(
+    CheckOutSecureEvent event,
     Emitter<AttendanceState> emit,
   ) async {
-    emit(AttendanceLoading());
+    emit(const AttendanceLoading(message: 'جاري التحقق من الأمان...'));
 
     try {
-      // 🔒 فحص أمني شامل قبل الانصراف (Android Native)
-      final securityCheck = await SecurityService.performSecurityCheck();
-      if (securityCheck.shouldBlockAttendance) {
-        emit(AttendanceError(securityCheck.blockReason ?? 'فشل الفحص الأمني. لا يمكن تسجيل الانصراف.'));
+      // 🔒 1. فحص أمان الجهاز
+      final (isSecure, blockReason) = await securityHelper.checkDeviceSecurity();
+      if (!isSecure) {
+        emit(AttendanceError(
+          blockReason ?? 'فشل الفحص الأمني. لا يمكن تسجيل الانصراف.',
+          type: AttendanceErrorType.security,
+        ));
         return;
       }
-      
+
+      emit(const AttendanceLoading(message: 'جاري تحديد الموقع...'));
+
+      // 📍 2. الحصول على الموقع
       final location = await locationService.getCurrentLocation();
-
-      // فحص الموقع الوهمي - مفعل
-      if (location.isMockLocation) {
-        final reason = location.mockReason ?? 'موقع وهمي';
-        emit(AttendanceError('تم رصد استخدام موقع وهمي ($reason). لا يمكن تسجيل الانصراف.'));
-        return;
-      }
-
-      final result = await checkOutUseCase(
+      
+      final position = Position(
         latitude: location.latitude,
         longitude: location.longitude,
-        isMockLocation: location.isMockLocation,
-        deviceInfo: 'Flutter Mobile App',
+        accuracy: location.accuracy ?? 0,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+        timestamp: DateTime.now(),
+      );
+
+      if (!securityHelper.validatePosition(position)) {
+        if (location.isMockLocation) {
+          emit(AttendanceError(
+            'تم رصد استخدام موقع وهمي. لا يمكن تسجيل الانصراف.',
+            type: AttendanceErrorType.mockLocation,
+          ));
+        } else {
+          emit(AttendanceError(
+            'دقة GPS ضعيفة. يرجى الانتقال لمكان مفتوح.',
+            type: AttendanceErrorType.gpsAccuracy,
+          ));
+        }
+        return;
+      }
+
+      emit(const AttendanceLoading(message: 'جاري تسجيل الانصراف...'));
+
+      // 🔐 3. بناء payload الأمان الكامل
+      final securityPayload = await securityHelper.buildSecurityPayload(
+        position: position,
         faceEmbedding: event.faceEmbedding,
         faceImage: event.faceImage,
+        faceConfidence: event.faceConfidence,
+        faceVerifiedLocally: event.faceVerifiedLocally,
+      );
+
+      // ✅ 4. إرسال الطلب
+      final result = await checkOutSecureUseCase(
+        securityPayload: securityPayload,
+        notes: event.notes,
       );
 
       result.fold(
@@ -308,9 +432,12 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
         },
       );
     } on LocationException catch (e) {
-      emit(AttendanceError(e.message));
+      emit(AttendanceError(e.message, type: AttendanceErrorType.gpsAccuracy));
     } catch (e) {
-      emit(AttendanceError(ErrorHandler.handleError(e, defaultMessage: 'فشل تسجيل الانصراف')));
+      emit(AttendanceError(
+        ErrorHandler.handleError(e, defaultMessage: 'فشل تسجيل الانصراف'),
+        type: AttendanceErrorType.general,
+      ));
     }
   }
 
@@ -318,7 +445,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
     GetAttendanceHistoryEvent event,
     Emitter<AttendanceState> emit,
   ) async {
-    emit(AttendanceLoading());
+    emit(const AttendanceLoading(message: 'جاري تحميل السجل...'));
 
     final result = await getHistoryUseCase(
       startDate: event.startDate,
@@ -343,7 +470,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
     GetMonthlyStatsEvent event,
     Emitter<AttendanceState> emit,
   ) async {
-    // Load history for the month first
+    // تحميل السجل للشهر أولاً
     final startDate = DateTime(event.year, event.month, 1);
     final endDate = DateTime(event.year, event.month + 1, 0);
     
@@ -354,7 +481,6 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
 
     result.fold(
       (failure) {
-        // Keep current state but with empty stats
         emit(AttendanceLoaded(
           todayAttendance: _todayAttendance,
           history: _history,
@@ -362,7 +488,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
         ));
       },
       (historyResult) {
-        // Calculate stats from history
+        // حساب الإحصائيات
         int presentDays = 0;
         int lateDays = 0;
         int absentDays = 0;
@@ -377,7 +503,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
               break;
             case 'LATE':
               lateDays++;
-              presentDays++; // Late is also present
+              presentDays++;
               totalLateMinutes += attendance.lateMinutes;
               break;
             case 'ABSENT':
@@ -409,4 +535,3 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
     );
   }
 }
-

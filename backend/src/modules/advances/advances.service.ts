@@ -264,8 +264,8 @@ export class AdvancesService {
 
     // ==================== تفاصيل الطلب ====================
 
-    async getRequestDetails(requestId: string, companyId: string) {
-        return this.prisma.advanceRequest.findFirst({
+    async getRequestDetails(requestId: string, companyId: string, requesterId: string) {
+        const request = await this.prisma.advanceRequest.findFirst({
             where: { id: requestId, companyId },
             include: {
                 user: {
@@ -284,6 +284,20 @@ export class AdvancesService {
                 hrApprover: { select: { firstName: true, lastName: true } },
             },
         });
+
+        if (!request) throw new NotFoundException('الطلب غير موجود');
+
+        // 🔒 Security: Authorization check - user can see own requests or must have permission
+        if (request.userId !== requesterId) {
+            const accessibleEmployeeIds = await this.permissionsService.getAccessibleEmployeeIds(
+                requesterId, companyId, 'ADVANCES_APPROVE_MANAGER',
+            );
+            if (!accessibleEmployeeIds.includes(request.userId)) {
+                throw new ForbiddenException('لا تملك صلاحية الوصول لهذا الطلب');
+            }
+        }
+
+        return request;
     }
 
     // ==================== السلف السابقة للموظف (لـ HR) ====================

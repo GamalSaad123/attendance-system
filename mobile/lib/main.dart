@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
 import 'core/l10n/app_localizations.dart';
 import 'core/services/notification_service.dart';
+import 'core/di/session_controller.dart';
 import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/attendance/presentation/bloc/attendance_bloc.dart';
 import 'features/notifications/presentation/bloc/notifications_bloc.dart';
@@ -19,17 +21,22 @@ import 'features/leaves/presentation/bloc/leaves_bloc.dart';
 import 'features/letters/presentation/bloc/letters_bloc.dart';
 import 'features/raises/presentation/bloc/raises_bloc.dart';
 import 'features/tasks/presentation/bloc/tasks_bloc.dart';
+import 'core/widgets/privacy_curtain.dart';
+import 'core/config/app_config.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   
-  // Initialize Firebase first
-  try {
-    await Firebase.initializeApp();
-    debugPrint('✅ Firebase initialized');
-  } catch (e) {
-    debugPrint('⚠️ Firebase initialization failed: $e');
-    // Continue without Firebase - app should still work
+  // Initialize Firebase (only if enabled in config)
+  if (AppConfig.firebaseEnabled) {
+    try {
+      await Firebase.initializeApp();
+      debugPrint('✅ Firebase initialized');
+    } catch (e) {
+      debugPrint('⚠️ Firebase initialization failed: $e');
+    }
+  } else {
+    debugPrint('ℹ️ Firebase disabled in AppConfig');
   }
   
   try {
@@ -78,12 +85,56 @@ void main() async {
   runApp(const AttendanceApp());
 }
 
-class AttendanceApp extends StatelessWidget {
+class AttendanceApp extends StatefulWidget {
   const AttendanceApp({super.key});
+
+  static void restartApp(BuildContext context) {
+    context.findAncestorStateOfType<_AttendanceAppState>()?.restartApp();
+  }
+
+  @override
+  State<AttendanceApp> createState() => _AttendanceAppState();
+}
+
+class _AttendanceAppState extends State<AttendanceApp> {
+  Key _key = UniqueKey();
+  late final StreamSubscription<void> _restartSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _restartSubscription = SessionController.restartStream.listen((_) {
+      restartApp();
+    });
+  }
+
+  @override
+  void dispose() {
+    _restartSubscription.cancel();
+    super.dispose();
+  }
+
+  void restartApp() {
+    setState(() {
+      _key = UniqueKey();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    debugPrint('🚀 Building AttendanceApp...');
+    return KeyedSubtree(
+      key: _key,
+      child: const _AttendanceAppContent(),
+    );
+  }
+}
+
+class _AttendanceAppContent extends StatelessWidget {
+  const _AttendanceAppContent();
+
+  @override
+  Widget build(BuildContext context) {
+    debugPrint('🚀 Building AttendanceApp Content...');
     
     // Create blocs with error handling
     AuthBloc? authBloc;
@@ -96,52 +147,53 @@ class AttendanceApp extends StatelessWidget {
     TasksBloc? tasksBloc;
     
     try {
+      // Re-fetch from GetIt every time this builds (e.g. after key change)
       authBloc = getIt<AuthBloc>();
-      debugPrint('✅ AuthBloc created');
+      debugPrint('✅ AuthBloc fetched');
     } catch (e) {
-      debugPrint('❌ Error creating AuthBloc: $e');
+      debugPrint('❌ Error getting AuthBloc: $e');
     }
     
     try {
       attendanceBloc = getIt<AttendanceBloc>();
     } catch (e) {
-      debugPrint('❌ Error creating AttendanceBloc: $e');
+      debugPrint('❌ Error getting AttendanceBloc: $e');
     }
     
     try {
       notificationsBloc = getIt<NotificationsBloc>();
     } catch (e) {
-      debugPrint('❌ Error creating NotificationsBloc: $e');
+      debugPrint('❌ Error getting NotificationsBloc: $e');
     }
     
     try {
       settingsBloc = getIt<SettingsBloc>();
     } catch (e) {
-      debugPrint('❌ Error creating SettingsBloc: $e');
+      debugPrint('❌ Error getting SettingsBloc: $e');
     }
     
     try {
       leavesBloc = getIt<LeavesBloc>();
     } catch (e) {
-      debugPrint('❌ Error creating LeavesBloc: $e');
+      debugPrint('❌ Error getting LeavesBloc: $e');
     }
     
     try {
       lettersBloc = getIt<LettersBloc>();
     } catch (e) {
-      debugPrint('❌ Error creating LettersBloc: $e');
+      debugPrint('❌ Error getting LettersBloc: $e');
     }
     
     try {
       raisesBloc = getIt<RaisesBloc>();
     } catch (e) {
-      debugPrint('❌ Error creating RaisesBloc: $e');
+      debugPrint('❌ Error getting RaisesBloc: $e');
     }
     
     try {
       tasksBloc = getIt<TasksBloc>();
     } catch (e) {
-      debugPrint('❌ Error creating TasksBloc: $e');
+      debugPrint('❌ Error getting TasksBloc: $e');
     }
     
     // If critical blocs failed, show error screen
@@ -162,6 +214,11 @@ class AttendanceApp extends StatelessWidget {
                 Text(
                   authBloc == null ? 'خطأ في AuthBloc' : 'خطأ في SettingsBloc',
                   style: const TextStyle(color: Colors.grey),
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: () => AttendanceApp.restartApp(context),
+                  child: const Text('إعادة المحاولة'),
                 ),
               ],
             ),
@@ -211,6 +268,22 @@ class AttendanceApp extends StatelessWidget {
             
             // Router
             routerConfig: AppRouter.router,
+
+            // Privacy Curtain & Text Scaling Clamp (Forensic & UX)
+            builder: (context, child) {
+              final mediaQueryData = MediaQuery.of(context);
+              return PrivacyCurtain(
+                child: MediaQuery(
+                  data: mediaQueryData.copyWith(
+                    textScaler: mediaQueryData.textScaler.clamp(
+                      minScaleFactor: 0.9,
+                      maxScaleFactor: 1.2, 
+                    ),
+                  ),
+                  child: child!,
+                ),
+              );
+            },
           );
         },
       ),

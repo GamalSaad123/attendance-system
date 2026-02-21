@@ -26,7 +26,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { UpdateRequestStatus } from '@prisma/client';
 
 interface AuthenticatedRequest extends Request {
-  user: { id: string; email: string; role: string };
+  user: { id: string; email: string; role: string; companyId: string };
 }
 
 @ApiTags('data-update')
@@ -34,7 +34,7 @@ interface AuthenticatedRequest extends Request {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('data-update')
 export class DataUpdateController {
-  constructor(private readonly dataUpdateService: DataUpdateService) {}
+  constructor(private readonly dataUpdateService: DataUpdateService) { }
 
   // ============ Employee Endpoints ============
 
@@ -46,14 +46,16 @@ export class DataUpdateController {
     @Req() req: AuthenticatedRequest,
     @Body() data: CreateUpdateRequestDto,
   ) {
-    return this.dataUpdateService.createUpdateRequest(req.user.id, data);
+    // 🔒 Security: Pass companyId for tenant isolation
+    return this.dataUpdateService.createUpdateRequest(req.user.id, req.user.companyId, data);
   }
 
   @Get('my-requests')
   @ApiOperation({ summary: 'قائمة طلباتي' })
   @ApiResponse({ status: 200, description: 'قائمة الطلبات' })
   async getMyRequests(@Req() req: AuthenticatedRequest) {
-    return this.dataUpdateService.getMyRequests(req.user.id);
+    // 🔒 Security: Pass companyId for tenant isolation
+    return this.dataUpdateService.getMyRequests(req.user.id, req.user.companyId);
   }
 
   @Patch('cancel/:requestId')
@@ -64,7 +66,8 @@ export class DataUpdateController {
     @Req() req: AuthenticatedRequest,
     @Param('requestId') requestId: string,
   ) {
-    return this.dataUpdateService.cancelRequest(req.user.id, requestId);
+    // 🔒 Security: Pass companyId for tenant isolation
+    return this.dataUpdateService.cancelRequest(req.user.id, req.user.companyId, requestId);
   }
 
   // ============ Admin Endpoints ============
@@ -73,8 +76,9 @@ export class DataUpdateController {
   @Roles('ADMIN', 'MANAGER')
   @ApiOperation({ summary: 'طلبات التحديث المعلقة' })
   @ApiResponse({ status: 200, description: 'قائمة الطلبات المعلقة' })
-  async getPendingRequests() {
-    return this.dataUpdateService.getPendingRequests();
+  async getPendingRequests(@Req() req: AuthenticatedRequest) {
+    // 🔒 Security: Filter by companyId to prevent cross-tenant access
+    return this.dataUpdateService.getPendingRequests(req.user.companyId);
   }
 
   @Get('admin/all')
@@ -87,13 +91,15 @@ export class DataUpdateController {
   @ApiQuery({ name: 'limit', required: false })
   @ApiResponse({ status: 200, description: 'قائمة الطلبات' })
   async getAllRequests(
+    @Req() req: AuthenticatedRequest,
     @Query('status') status?: UpdateRequestStatus,
     @Query('userId') userId?: string,
     @Query('requestType') requestType?: UpdateRequestType,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.dataUpdateService.getAllRequests({
+    // 🔒 Security: Filter by companyId to prevent cross-tenant access
+    return this.dataUpdateService.getAllRequests(req.user.companyId, {
       status,
       userId,
       requestType,
@@ -107,8 +113,9 @@ export class DataUpdateController {
   @ApiOperation({ summary: 'تفاصيل طلب تحديث مع بيانات المستخدم' })
   @ApiParam({ name: 'requestId', description: 'معرف الطلب' })
   @ApiResponse({ status: 200, description: 'تفاصيل الطلب' })
-  async getRequestDetails(@Param('requestId') requestId: string) {
-    return this.dataUpdateService.getRequestDetails(requestId);
+  async getRequestDetails(@Req() req: AuthenticatedRequest, @Param('requestId') requestId: string) {
+    // 🔒 Security: Validate request belongs to same company
+    return this.dataUpdateService.getRequestDetails(requestId, req.user.companyId);
   }
 
   @Patch('admin/:requestId/approve')
@@ -121,7 +128,8 @@ export class DataUpdateController {
     @Param('requestId') requestId: string,
     @Body('note') note?: string,
   ) {
-    return this.dataUpdateService.approveRequest(requestId, req.user.id, note);
+    // 🔒 Security: Validate request belongs to same company before approving
+    return this.dataUpdateService.approveRequest(requestId, req.user.companyId, req.user.id, note);
   }
 
   @Patch('admin/:requestId/reject')
@@ -134,7 +142,8 @@ export class DataUpdateController {
     @Param('requestId') requestId: string,
     @Body('reason') reason: string,
   ) {
-    return this.dataUpdateService.rejectRequest(requestId, req.user.id, reason);
+    // 🔒 Security: Validate request belongs to same company before rejecting
+    return this.dataUpdateService.rejectRequest(requestId, req.user.companyId, req.user.id, reason);
   }
 }
 

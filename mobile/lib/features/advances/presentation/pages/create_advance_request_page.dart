@@ -200,7 +200,7 @@ class _CreateAdvanceRequestPageState extends State<CreateAdvanceRequestPage> {
         debugPrint('📎 Attachments count: ${_attachments.length} (upload not implemented yet)');
       }
 
-      await apiClient.dio.post('/advances', data: data);
+      await apiClient.createAdvanceRequest(data);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

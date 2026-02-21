@@ -5,7 +5,7 @@ import '../../data/datasources/payslips_remote_datasource.dart';
 import '../../data/repositories/payslips_repository_impl.dart';
 import '../bloc/payslips_bloc.dart';
 import 'payslip_details_page.dart';
-import '../../../../core/di/injection_container.dart';
+import '../../../../core/di/injection.dart';
 import '../../../../core/network/api_client.dart';
 
 class PayslipsPage extends StatelessWidget {
@@ -15,7 +15,7 @@ class PayslipsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) {
-        final apiClient = sl<ApiClient>();
+        final apiClient = getIt<ApiClient>();
         final dataSource = PayslipsRemoteDataSourceImpl(apiClient);
         final repository = PayslipsRepositoryImpl(dataSource);
         return PayslipsBloc(repository)..add(LoadPayslips());

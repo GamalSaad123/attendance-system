@@ -41,21 +41,31 @@ export class EosService {
         return { years, months, days, totalDays };
     }
 
-    async calculateEos(userId: string, dto: CalculateEosDto): Promise<EosBreakdown> {
-        const employee = await this.prisma.user.findUnique({
-            where: { id: userId },
+    async calculateEos(userId: string, companyId: string, dto: CalculateEosDto): Promise<EosBreakdown> {
+        const lastWorkingDay = new Date(dto.lastWorkingDay);
+
+        // 🔒 Security: Ensure employee belongs to the same company
+        const employee = await this.prisma.user.findFirst({
+            where: { id: userId, companyId },  // 🔒 Filter by companyId
             include: {
                 salaryAssignments: { where: { isActive: true }, take: 1 },
-                advanceRequests: { where: { status: 'APPROVED' } },
-                leaveRequests: { where: { status: 'APPROVED' } },
+                advanceRequests: {
+                    where: { status: 'APPROVED' },
+                    include: { payments: true }
+                },
+                leaveRequests: {
+                    where: {
+                        status: 'APPROVED',
+                        startDate: { lte: lastWorkingDay }
+                    }
+                },
             }
         });
 
-        if (!employee) throw new NotFoundException('الموظف غير موجود');
+        if (!employee) throw new NotFoundException('الموظف غير موجود أو لا ينتمي لشركتك');
         if (!employee.hireDate) throw new NotFoundException('لم يتم تحديد تاريخ التعيين للموظف');
 
         const hireDate = new Date(employee.hireDate);
-        const lastWorkingDay = new Date(dto.lastWorkingDay);
 
         // حساب مدة الخدمة بدقة
         const serviceDuration = this.calculateServiceDuration(hireDate, lastWorkingDay);
@@ -261,13 +271,14 @@ export class EosService {
         const leavePayout = remainingLeaveDays * dailySalary;
 
         // ========================================
-        // حساب السلف المستحقة
+        // حساب السلف المستحقة (مع مراعاة المبالغ التي تم سدادها بالفعل)
         // ========================================
         let outstandingLoans = 0;
-        for (const advance of employee.advanceRequests) {
-            const approved = advance.approvedAmount || advance.amount;
-            // نفترض أن كل السلف المعتمدة مستحقة (يمكن تحسين هذا لاحقاً بنظام تتبع السداد)
-            outstandingLoans += Number(approved);
+        const advanceRequests = (employee as any).advanceRequests || [];
+        for (const advance of advanceRequests) {
+            const approved = Number(advance.approvedAmount || advance.amount) || 0;
+            const paid = (advance.payments || []).reduce((sum: number, p: any) => sum + Number(p.amount), 0);
+            outstandingLoans += Math.max(0, approved - paid);
         }
 
         // ========================================
@@ -338,14 +349,29 @@ export class EosService {
         }
 
         // ========================================
-        // إجمالي الخصومات
+        // حساب إجمالي المستحقات (المكافأة + الإجازة + الراتب المتأخر)
         // ========================================
-        const totalDeductions = outstandingLoans + unreturnedCustodyValue + outstandingDebts + unpaidPenalties;
+
+        // 🆕 حساب الراتب المتأخر للشهر الأخير (Bug-9)
+        const daysInMonth = new Date(lastWorkingDay.getFullYear(), lastWorkingDay.getMonth() + 1, 0).getDate();
+        const daysWorked = lastWorkingDay.getDate();
+        const unpaidSalary = (totalSalary / daysInMonth) * daysWorked;
+
+        const totalSettlementBeforeDeductions = adjustedEos + leavePayout + unpaidSalary;
+
+        // ========================================
+        // إجمالي الخصومات مع تطبيق سقف الـ 50% (Bug-10 - مادة 91)
+        // ========================================
+        const rawDeductions = outstandingLoans + unreturnedCustodyValue + outstandingDebts + unpaidPenalties;
+
+        // الحد الأقصى للخصم هو 50% من إجمالي المستحقات (إلا إذا كان هناك قرار قضائي، نفترض النظام العام هنا)
+        const maxDeductionAllowed = totalSettlementBeforeDeductions * 0.5;
+        const totalDeductions = Math.min(rawDeductions, maxDeductionAllowed);
 
         // ========================================
         // المبلغ النهائي
         // ========================================
-        const netSettlement = adjustedEos + leavePayout - totalDeductions;
+        const netSettlement = totalSettlementBeforeDeductions - totalDeductions;
 
         return {
             employeeId: employee.id,
@@ -372,10 +398,12 @@ export class EosService {
             remainingLeaveDays,
             remainingLeaveDaysOverridden,
             leavePayout: Math.round(leavePayout * 100) / 100,
+            unpaidSalary: Math.round(unpaidSalary * 100) / 100,
+            totalSettlementBeforeDeductions: Math.round(totalSettlementBeforeDeductions * 100) / 100,
             // 🆕 الخصومات التفصيلية
             outstandingLoans: Math.round(outstandingLoans * 100) / 100,
             unreturnedCustodyValue: Math.round(unreturnedCustodyValue * 100) / 100,
-            custodyItems, // 🆕 قائمة العهد للتحكم فيها من الواجهة
+            custodyItems,
             outstandingDebts: Math.round(outstandingDebts * 100) / 100,
             unpaidPenalties: Math.round(unpaidPenalties * 100) / 100,
             totalDeductions: Math.round(totalDeductions * 100) / 100,
@@ -387,8 +415,8 @@ export class EosService {
      * تأكيد إنهاء خدمات موظف وإنشاء سجل التسوية
      */
     async terminateEmployee(userId: string, dto: CalculateEosDto, createdById: string, companyId: string) {
-        // 1. حساب التسوية
-        const calculation = await this.calculateEos(userId, dto);
+        // 1. حساب التسوية - pass companyId for security
+        const calculation = await this.calculateEos(userId, companyId, dto);
 
         // 2. إنشاء سجل التسوية
         const termination = await this.prisma.employeeTermination.create({
@@ -522,9 +550,9 @@ export class EosService {
     /**
      * تحديث حالة التسوية إلى مدفوع بعد صرفها في مسير الرواتب
      */
-    async markAsPaid(terminationId: string, payslipId: string) {
+    async markAsPaid(terminationId: string, payslipId: string, companyId: string) {
         return this.prisma.employeeTermination.update({
-            where: { id: terminationId },
+            where: { id: terminationId, companyId },
             data: {
                 status: 'PAID',
                 payslipId,

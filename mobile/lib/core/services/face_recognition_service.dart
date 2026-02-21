@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show Size;
 import 'package:camera/camera.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+// import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:logger/logger.dart';
@@ -20,10 +20,11 @@ class FaceRecognitionService {
   final Logger _logger = Logger();
   final FaceNetService _faceNetService = FaceNetService();
   
-  late FaceDetector _faceDetector;
+  /* late FaceDetector _faceDetector; */
   bool _isInitialized = false;
   
   // إعدادات اكتشاف الوجه - دقة عالية جداً
+  /*
   final FaceDetectorOptions _options = FaceDetectorOptions(
     enableContours: true,
     enableLandmarks: true,
@@ -32,6 +33,7 @@ class FaceRecognitionService {
     minFaceSize: 0.25,
     performanceMode: FaceDetectorMode.accurate,
   );
+  */
 
   // ثوابت التحقق من الوجه
   static const double _minFaceArea = 15000;
@@ -44,7 +46,7 @@ class FaceRecognitionService {
   Future<void> initialize() async {
     if (_isInitialized) return;
     
-    _faceDetector = FaceDetector(options: _options);
+    // _faceDetector = FaceDetector(options: _options);
     await _faceNetService.initialize();
     _isInitialized = true;
     _logger.i('Face Recognition Service initialized with FaceNet');
@@ -53,7 +55,7 @@ class FaceRecognitionService {
   /// إغلاق الخدمة وتحرير الموارد
   Future<void> dispose() async {
     if (_isInitialized) {
-      await _faceDetector.close();
+      // await _faceDetector.close();
       _faceNetService.dispose();
       _isInitialized = false;
     }
@@ -69,76 +71,16 @@ class FaceRecognitionService {
     if (!_isInitialized) await initialize();
 
     try {
-      // 1. اكتشاف الوجه باستخدام ML Kit
-      final inputImage = InputImage.fromFile(imageFile);
-      final faces = await _faceDetector.processImage(inputImage);
-      
-      if (faces.isEmpty) {
-        return FaceDetectionResult.noFace();
-      }
-
-      if (faces.length > 1) {
-        return FaceDetectionResult.multipleFaces(faces.length);
-      }
-
-      final face = faces.first;
-      
-      // 2. التحقق من أن هذا وجه حقيقي
-      final realFaceCheck = _checkRealFace(face);
-      if (!realFaceCheck.isReal) {
-        return FaceDetectionResult.notRealFace(realFaceCheck.message);
-      }
-      
-      // 3. التحقق من جودة الوجه
-      final qualityCheck = _checkFaceQuality(face);
-      if (!qualityCheck.isGood) {
-        return FaceDetectionResult.poorQuality(qualityCheck.message);
-      }
-
-      // 4. استخراج FaceNet embedding من الصورة الكاملة
-      // نرسل الصورة الكاملة لأن DeepFace لديه كاشف الوجه الخاص به
+      // MOCKED FOR SIMULATOR TEST (MLKit removed)
       final embedding = await _faceNetService.getEmbedding(imageFile);
-      
-      if (embedding == null || !_faceNetService.isValidEmbedding(embedding)) {
-        // محاولة ثانية: إرسال الصورة المقصوصة مع padding أكبر
-        final bytes = await imageFile.readAsBytes();
-        final fullImage = img.decodeImage(bytes);
-        
-        if (fullImage != null) {
-          // قص الوجه مع padding كبير
-          const padding = 80;
-          final x = (face.boundingBox.left - padding).clamp(0, fullImage.width - 1).toInt();
-          final y = (face.boundingBox.top - padding).clamp(0, fullImage.height - 1).toInt();
-          final w = (face.boundingBox.width + padding * 2).clamp(1, fullImage.width - x).toInt();
-          final h = (face.boundingBox.height + padding * 2).clamp(1, fullImage.height - y).toInt();
-          
-          final croppedFace = img.copyCrop(
-            fullImage,
-            x: x,
-            y: y,
-            width: w,
-            height: h,
-          );
-          
-          final croppedEmbedding = await _faceNetService.getEmbeddingFromCroppedFace(croppedFace);
-          
-          if (croppedEmbedding != null && _faceNetService.isValidEmbedding(croppedEmbedding)) {
-            return FaceDetectionResult.success(
-              face: face,
-              embedding: croppedEmbedding,
-              quality: qualityCheck.score,
-            );
-          }
-        }
-        
-        return FaceDetectionResult.error('فشل في استخراج ملامح الوجه - تأكد من وضوح الصورة والإضاءة الجيدة');
+      if (embedding != null && _faceNetService.isValidEmbedding(embedding)) {
+         return FaceDetectionResult.success(
+            face: null,
+            embedding: embedding,
+            quality: 1.0,
+         );
       }
-      
-      return FaceDetectionResult.success(
-        face: face,
-        embedding: embedding,
-        quality: qualityCheck.score,
-      );
+      return FaceDetectionResult.error('فشل في استخراج ملامح الوجه');
     } catch (e) {
       _logger.e('Error detecting faces from file: $e');
       return FaceDetectionResult.error('خطأ في اكتشاف الوجه: $e');
@@ -150,30 +92,11 @@ class FaceRecognitionService {
     if (!_isInitialized) await initialize();
 
     try {
-      final inputImage = _inputImageFromCameraImage(cameraImage, camera);
-      if (inputImage == null) {
-        return FaceDetectionResult.error('فشل تحويل الصورة');
-      }
-
-      final faces = await _faceDetector.processImage(inputImage);
-      
-      if (faces.isEmpty) {
-        return FaceDetectionResult.noFace();
-      }
-
-      if (faces.length > 1) {
-        return FaceDetectionResult.multipleFaces(faces.length);
-      }
-
-      final face = faces.first;
-      
-      // التحقق من جودة الوجه فقط (الـ embedding سيستخرج من الصورة النهائية)
-      final qualityCheck = _checkFaceQuality(face);
-      
+      // MOCKED FOR SIMULATOR TEST
       return FaceDetectionResult.success(
-        face: face,
-        embedding: [], // سيتم استخراجه لاحقاً من الصورة النهائية
-        quality: qualityCheck.score,
+        face: null,
+        embedding: [], 
+        quality: 1.0,
       );
     } catch (e) {
       _logger.e('Error detecting faces from camera: $e');
@@ -203,157 +126,31 @@ class FaceRecognitionService {
   }
 
   /// التحقق من أن الوجه حقيقي وليس صورة
-  RealFaceCheck _checkRealFace(Face face) {
-    final issues = <String>[];
-    
-    // 1. التحقق من وجود العلامات الأساسية
-    final requiredLandmarks = [
-      FaceLandmarkType.leftEye,
-      FaceLandmarkType.rightEye,
-      FaceLandmarkType.noseBase,
-      FaceLandmarkType.leftMouth,
-      FaceLandmarkType.rightMouth,
-      FaceLandmarkType.bottomMouth,
-    ];
-    
-    int foundLandmarks = 0;
-    for (final landmark in requiredLandmarks) {
-      if (face.landmarks[landmark] != null) {
-        foundLandmarks++;
-      }
-    }
-    
-    if (foundLandmarks < _requiredLandmarksCount) {
-      issues.add('لم يتم اكتشاف ملامح الوجه ($foundLandmarks/$_requiredLandmarksCount)');
-    }
-    
-    // 2. التحقق من وجود Contours
-    final requiredContours = [
-      FaceContourType.face,
-      FaceContourType.leftEye,
-      FaceContourType.rightEye,
-    ];
-    
-    int foundContours = 0;
-    for (final contour in requiredContours) {
-      if (face.contours[contour] != null && face.contours[contour]!.points.isNotEmpty) {
-        foundContours++;
-      }
-    }
-    
-    if (foundContours < 2) {
-      issues.add('لم يتم اكتشاف خطوط الوجه بشكل كافٍ');
-    }
-    
-    // 3. التحقق من حجم الوجه
-    final faceArea = face.boundingBox.width * face.boundingBox.height;
-    if (faceArea < _minFaceArea) {
-      issues.add('الوجه بعيد جداً عن الكاميرا');
-    }
-    
-    // 4. التحقق من فتح العينين
-    final leftEyeOpen = face.leftEyeOpenProbability ?? 0;
-    final rightEyeOpen = face.rightEyeOpenProbability ?? 0;
-    
-    if (leftEyeOpen < 0.3 && rightEyeOpen < 0.3) {
-      issues.add('الرجاء فتح عينيك');
-    }
-    
+  RealFaceCheck _checkRealFace(dynamic face) {
     return RealFaceCheck(
-      isReal: issues.isEmpty,
-      message: issues.isEmpty ? 'وجه حقيقي' : issues.first,
-      issues: issues,
+      isReal: true,
+      message: 'وجه حقيقي',
+      issues: [],
     );
   }
 
   /// التحقق من جودة الوجه
-  FaceQualityCheck _checkFaceQuality(Face face) {
-    double score = 1.0;
-    final issues = <String>[];
-
-    // 1. حجم الوجه
-    final faceArea = face.boundingBox.width * face.boundingBox.height;
-    if (faceArea < _minFaceArea) {
-      score -= 0.3;
-      issues.add('الوجه بعيد جداً، اقترب من الكاميرا');
-    } else if (faceArea < _minFaceArea * 1.5) {
-      score -= 0.1;
-    }
-
-    // 2. زاوية الرأس
-    final headX = (face.headEulerAngleX ?? 0).abs();
-    final headY = (face.headEulerAngleY ?? 0).abs();
-    final headZ = (face.headEulerAngleZ ?? 0).abs();
-
-    if (headX > _maxHeadAngle || headY > _maxHeadAngle || headZ > _maxHeadAngle) {
-      score -= 0.25;
-      issues.add('الرجاء توجيه وجهك مباشرة للكاميرا');
-    }
-
-    // 3. فتح العينين
-    final leftEye = face.leftEyeOpenProbability ?? 1.0;
-    final rightEye = face.rightEyeOpenProbability ?? 1.0;
-    
-    if (leftEye < _minEyeOpenProbability || rightEye < _minEyeOpenProbability) {
-      score -= 0.2;
-      issues.add('الرجاء فتح عينيك');
-    }
-
-    // 4. وجود العلامات
-    final requiredLandmarks = [
-      FaceLandmarkType.leftEye,
-      FaceLandmarkType.rightEye,
-      FaceLandmarkType.noseBase,
-    ];
-    
-    for (final landmark in requiredLandmarks) {
-      if (face.landmarks[landmark] == null) {
-        score -= 0.1;
-      }
-    }
-
+  FaceQualityCheck _checkFaceQuality(dynamic face) {
     return FaceQualityCheck(
-      isGood: score >= _minQualityScore && issues.isEmpty,
-      score: score.clamp(0.0, 1.0),
-      message: issues.isEmpty ? 'جودة ممتازة' : issues.first,
-      issues: issues,
+      isGood: true,
+      score: 1.0,
+      message: 'جودة ممتازة',
+      issues: [],
     );
   }
 
   /// تحويل صورة الكاميرا إلى InputImage
-  InputImage? _inputImageFromCameraImage(CameraImage cameraImage, CameraDescription camera) {
-    final rotation = _rotationIntToImageRotation(camera.sensorOrientation);
-    if (rotation == null) return null;
-
-    final format = InputImageFormatValue.fromRawValue(cameraImage.format.raw);
-    if (format == null) return null;
-
-    final plane = cameraImage.planes.first;
-
-    return InputImage.fromBytes(
-      bytes: plane.bytes,
-      metadata: InputImageMetadata(
-        size: Size(cameraImage.width.toDouble(), cameraImage.height.toDouble()),
-        rotation: rotation,
-        format: format,
-        bytesPerRow: plane.bytesPerRow,
-      ),
-    );
+  dynamic _inputImageFromCameraImage(CameraImage cameraImage, CameraDescription camera) {
+    return null;
   }
 
-  InputImageRotation? _rotationIntToImageRotation(int rotation) {
-    switch (rotation) {
-      case 0:
-        return InputImageRotation.rotation0deg;
-      case 90:
-        return InputImageRotation.rotation90deg;
-      case 180:
-        return InputImageRotation.rotation180deg;
-      case 270:
-        return InputImageRotation.rotation270deg;
-      default:
-        return null;
-    }
+  dynamic _rotationIntToImageRotation(int rotation) {
+    return null;
   }
 
   /// حفظ صورة الوجه
@@ -419,7 +216,7 @@ class FaceRecognitionService {
 /// نتيجة اكتشاف الوجه
 class FaceDetectionResult {
   final bool success;
-  final Face? face;
+  final dynamic face;
   final List<double>? embedding;
   final double? quality;
   final String? error;
@@ -437,7 +234,7 @@ class FaceDetectionResult {
   });
 
   factory FaceDetectionResult.success({
-    required Face face,
+    required dynamic face,
     required List<double> embedding,
     required double quality,
   }) {

@@ -144,6 +144,23 @@ interface PreviewData {
         headcount: number;
     };
     gosiEnabled?: boolean;
+    // ✅ ملخص الديون المُرحّلة من الشهور السابقة
+    deferredDebtsSummary?: {
+        employeesWithDebts: number;
+        totalDebts: number;
+        totalAmount: number;
+        debts: {
+            debtId: string;
+            employeeId: string;
+            employeeName: string;
+            employeeCode: string;
+            sourceType: string;
+            remainingBalance: number;
+            reason?: string;
+            sourceMonth?: number | null;
+            sourceYear?: number | null;
+        }[];
+    };
 }
 
 interface PayrollRun {
@@ -483,6 +500,8 @@ export const PayrollWizardPage = () => {
                     employees: previewResponse.employees || [],
                     previousMonth: previewResponse.comparison?.previousMonth || undefined,
                     gosiEnabled: previewResponse.gosiEnabled,
+                    // ✅ إضافة ملخص الديون المُرحّلة
+                    deferredDebtsSummary: previewResponse.deferredDebtsSummary || undefined,
                 });
                 // Reset adjustments when new preview loaded
                 setExcludedEmployees(new Set());
@@ -1522,6 +1541,70 @@ export const PayrollWizardPage = () => {
                                                         ➖ خصومات: {formatMoney(getAdjustmentsSummary().totalDeduction)}
                                                     </Typography>
                                                 )}
+                                            </Box>
+                                        </Alert>
+                                    )}
+
+                                    {/* ✅ قسم الديون المُرحّلة من الشهور السابقة */}
+                                    {previewData?.deferredDebtsSummary && previewData.deferredDebtsSummary.totalAmount > 0 && (
+                                        <Alert
+                                            severity="warning"
+                                            sx={{
+                                                mt: 2,
+                                                bgcolor: 'warning.50',
+                                                border: '2px solid',
+                                                borderColor: 'warning.main'
+                                            }}
+                                        >
+                                            <AlertTitle sx={{ fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                ⏳ ديون مُرحّلة من شهور سابقة
+                                            </AlertTitle>
+                                            <Typography variant="body2" sx={{ mb: 2 }}>
+                                                هذه خصومات تم تأجيلها من شهور سابقة (بسبب تجاوز حد الخصم أو رصيد سالب) وستُخصم من الراتب الحالي.
+                                            </Typography>
+                                            <Box display="flex" gap={3} flexWrap="wrap" sx={{ mb: 2 }}>
+                                                <Box sx={{ bgcolor: 'warning.light', px: 2, py: 1, borderRadius: 1 }}>
+                                                    <Typography variant="caption" color="warning.contrastText">عدد الموظفين</Typography>
+                                                    <Typography variant="h6" fontWeight="bold" color="warning.contrastText">
+                                                        {previewData.deferredDebtsSummary.employeesWithDebts || 0}
+                                                    </Typography>
+                                                </Box>
+                                                <Box sx={{ bgcolor: 'error.light', px: 2, py: 1, borderRadius: 1 }}>
+                                                    <Typography variant="caption" color="error.contrastText">إجمالي الديون المُرحّلة</Typography>
+                                                    <Typography variant="h6" fontWeight="bold" color="error.contrastText">
+                                                        {formatMoney(previewData.deferredDebtsSummary.totalAmount || 0)}
+                                                    </Typography>
+                                                </Box>
+                                            </Box>
+                                            {/* جدول تفاصيل الديون */}
+                                            <Box sx={{ maxHeight: 200, overflowY: 'auto', bgcolor: 'white', borderRadius: 1, p: 1 }}>
+                                                {previewData.deferredDebtsSummary.debts?.map((debt) => (
+                                                    <Box
+                                                        key={debt.debtId}
+                                                        display="flex"
+                                                        justifyContent="space-between"
+                                                        alignItems="center"
+                                                        sx={{
+                                                            py: 0.5,
+                                                            px: 1,
+                                                            borderBottom: '1px solid',
+                                                            borderColor: 'divider',
+                                                            '&:last-child': { borderBottom: 'none' }
+                                                        }}
+                                                    >
+                                                        <Box>
+                                                            <Typography variant="body2" fontWeight="medium">
+                                                                {debt.employeeName}
+                                                            </Typography>
+                                                            <Typography variant="caption" color="text.secondary">
+                                                                {debt.employeeCode} | {debt.sourceMonth ?? '-'}/{debt.sourceYear ?? '-'}
+                                                            </Typography>
+                                                        </Box>
+                                                        <Typography variant="body2" fontWeight="bold" color="error.main">
+                                                            {formatMoney(debt.remainingBalance)}
+                                                        </Typography>
+                                                    </Box>
+                                                ))}
                                             </Box>
                                         </Alert>
                                     )}

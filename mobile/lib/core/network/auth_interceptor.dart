@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import '../services/storage_service.dart';
 import '../config/app_config.dart';
 
 class AuthInterceptor extends Interceptor {
   final StorageService _storageService;
+  static Completer<bool>? _refreshCompleter;
 
   AuthInterceptor(this._storageService);
 
@@ -28,8 +30,25 @@ class AuthInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
     if (err.response?.statusCode == 401) {
-      // Token expired, try to refresh
-      final refreshed = await _refreshToken();
+      // Logic for synchronized refresh (The Traffic Cop)
+      bool refreshed = false;
+
+      if (_refreshCompleter != null) {
+        // A refresh is already in progress, wait for it
+        refreshed = await _refreshCompleter!.future;
+      } else {
+        // I am the first one to fail, start the refresh
+        _refreshCompleter = Completer<bool>();
+        try {
+          refreshed = await _refreshToken();
+          _refreshCompleter!.complete(refreshed);
+        } catch (e) {
+          _refreshCompleter!.complete(false);
+        } finally {
+          _refreshCompleter = null;
+        }
+      }
+
       if (refreshed) {
         // Retry the request with new token
         final opts = err.requestOptions;

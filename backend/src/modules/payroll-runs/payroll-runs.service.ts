@@ -27,6 +27,7 @@ import {
     abs,
     round,
     max,
+    min,
     ZERO,
     applyDeductionCap,
     calculateNetSalary,
@@ -98,6 +99,10 @@ export class PayrollRunsService {
                 `يرجى إلغاء التشغيل السابق أو استخدام فترة جديدة.`
             );
         }
+
+        // جلب إعدادات الرواتب لاستخدامها في الحسابات والسقف
+        const settings = await this.prisma.payrollSettings.findUnique({ where: { companyId } });
+        if (!settings) throw new BadRequestException('إعدادات الرواتب غير موجودة');
 
         // 1. التأكد من وجود المكونات النظامية (لخصم السلف)
         let loanComp = await this.prisma.salaryComponent.findFirst({ where: { code: 'LOAN_DED', companyId } });
@@ -324,17 +329,19 @@ export class PayrollRunsService {
                     });
                 }
 
-                const empLeaveDed = leaveDeductionsMap.get(employee.id);
-                if (empLeaveDed && empLeaveDed.totalDeduction > 0) {
-                    payslipLines.push({
-                        componentId: adjDedId,
-                        amount: new Decimal(empLeaveDed.totalDeduction.toFixed(2)),
-                        sourceType: PayslipLineSource.ADJUSTMENT,
-                        sign: 'DEDUCTION',
-                        descriptionAr: 'خصم إجازات (معتمد)',
-                        costCenterId: primaryCostCenterId,
-                    });
-                }
+                // ✅ REMOVED: Leave deductions are already calculated in payroll-calculation.service.ts
+                // This was causing duplicate deduction. See UNPAID_LEAVE_DED in payroll-calculation.
+                // const empLeaveDed = leaveDeductionsMap.get(employee.id);
+                // if (empLeaveDed && empLeaveDed.totalDeduction > 0) {
+                //     payslipLines.push({
+                //         componentId: adjDedId,
+                //         amount: new Decimal(empLeaveDed.totalDeduction.toFixed(2)),
+                //         sourceType: PayslipLineSource.ADJUSTMENT,
+                //         sign: 'DEDUCTION',
+                //         descriptionAr: 'خصم إجازات (معتمد)',
+                //         costCenterId: primaryCostCenterId,
+                //     });
+                // }
 
                 const empDiscDeds = disciplinaryDeductionsMap.get(employee.id) || [];
                 for (const d of empDiscDeds) {
@@ -435,34 +442,12 @@ export class PayrollRunsService {
                     this.logger.debug(`📍 Added attendance deduction for ${employee.firstName}: ${toFixed(attDedAmount)} SAR`);
                 }
 
-                // ✅ إضافة خصومات الإجازات من صفحة الخصومات (إجازة بدون راتب، مرضية)
-                const empLeaveDeduction = leaveDeductionsMap.get(employee.id);
-                if (empLeaveDeduction && empLeaveDeduction.totalDeduction > 0) {
-                    const leaveDedAmount = toDecimal(empLeaveDeduction.totalDeduction);
-                    wizardDeduction = add(wizardDeduction, leaveDedAmount);
-
-                    // تفصيل الخصومات
-                    const leaveDetails = empLeaveDeduction.details.map((d: any) =>
-                        `${d.leaveType === 'UNPAID' ? 'إجازة بدون راتب' : 'إجازة مرضية'}: ${d.totalDays} يوم`
-                    ).join(' + ');
-
-                    payslipLines.push({
-                        componentId: adjDedId,
-                        amount: round(leaveDedAmount),
-                        sourceType: PayslipLineSource.ADJUSTMENT,
-                        sign: 'DEDUCTION',
-                        descriptionAr: `خصم إجازات: ${leaveDetails}`,
-                        sourceRef: 'LEAVE_DEDUCTION',
-                        costCenterId: primaryCostCenterId,
-                    });
-                    deductionsData.push({
-                        name: `خصم إجازات: ${leaveDetails}`,
-                        code: 'LEAVE_DED',
-                        amount: empLeaveDeduction.totalDeduction
-                    });
-
-                    this.logger.debug(`🌴 Added leave deduction for ${employee.firstName}: ${toFixed(leaveDedAmount)} SAR`);
-                }
+                // ✅ REMOVED: Leave deductions already calculated in payroll-calculation.service.ts
+                // This was causing duplicate deduction. See UNPAID_LEAVE_DED in payroll-calculation.
+                // const empLeaveDeduction = leaveDeductionsMap.get(employee.id);
+                // if (empLeaveDeduction && empLeaveDeduction.totalDeduction > 0) {
+                //     ... (commented out to prevent duplicate)
+                // }
 
                 // ✅ تسجيل دفعات السلف تلقائياً (السطور موجودة بالفعل في policyLines)
                 const employeeAdvances = (employee as any).advanceRequests || [];
@@ -499,9 +484,16 @@ export class PayrollRunsService {
                     }
                 }
 
-                // ✅ Using Decimal for final calculations
-                const finalGross = round(add(toDecimal(calculation.grossSalary), wizardBonus));
-                let finalDeductions = round(add(toDecimal(calculation.totalDeductions), wizardDeduction));
+                // 🔧 FIX: استخدام الخصومات الأصلية قبل السقف من الـ calculator
+                // calculation.totalDeductions = الخصومات بعد السقف (غير صحيح للترحيل)
+                // calculation.originalDeductionsBeforeCap = الخصومات قبل السقف (صحيح)
+                const calculatorDeductions = toDecimal(calculation.originalDeductionsBeforeCap ?? calculation.totalDeductions);
+
+                // إجمالي الخصومات النهائي = خصومات المحرك الأصلية + خصم الـ Wizard
+                let finalDeductions = round(add(calculatorDeductions, wizardDeduction));
+
+                // ✅ FIX: تعريف finalGross (الراتب الإجمالي النهائي = إجمالي المحرك + مكافآت الـ Wizard)
+                const finalGross = add(toDecimal(calculation.grossSalary), wizardBonus);
 
                 // ✅ تطبيق سقف الخصومات 50% من الراتب الأساسي (المادة 91 من نظام العمل السعودي)
                 // السقف يُحسب على راتب العقد (الأساسي) وليس الإجمالي
@@ -603,6 +595,33 @@ export class PayrollRunsService {
                     }
                 }
 
+                // ✅ 10. ترحيل الخصومات المتجاوزة للسقف (Deferred Deductions)
+                if (isPositive(deferredAmount)) {
+                    // التحقق من عدم التكرار
+                    const existingDeferredDebt = await tx.employeeDebtLedger.findFirst({
+                        where: {
+                            employeeId: employee.id,
+                            companyId,
+                            periodId: dto.periodId,
+                            sourceType: DebtSourceType.OTHER, // استخدم OTHER للخصومات المؤجلة حالياً
+                            reason: { contains: 'تجاوز الحد الأقصى' }
+                        }
+                    });
+
+                    if (!existingDeferredDebt) {
+                        await this.employeeDebtService.createDebt({
+                            companyId,
+                            employeeId: employee.id,
+                            amount: deferredAmount,
+                            sourceType: DebtSourceType.OTHER,
+                            sourceId: run.id,
+                            periodId: dto.periodId,
+                            reason: `خصومات مؤجلة (تجاوز الحد الأقصى 50%) - الفترة ${period.month}/${period.year}`,
+                        });
+                        this.logger.log(`Created deferred deduction debt for employee ${employee.id}: ${toFixed(deferredAmount)} SAR`);
+                    }
+                }
+
                 // 🔧 FIX: Validate componentIds before creating payslip to prevent foreign key errors
                 const validComponentIds = new Set<string>();
                 const componentsInDb = await tx.salaryComponent.findMany({
@@ -631,10 +650,11 @@ export class PayrollRunsService {
                     .filter(l => l.sign === 'DEDUCTION')
                     .reduce((sum, l) => add(sum, toDecimal(l.amount)), ZERO);
 
-                // ✅ Apply deduction cap (Saudi Labor Law Article 91 - max 50% of BASE SALARY)
-                const maxDeductionPercent = 50; // TODO: get from settings
-                // ✅ FIX: السقف يُحسب على الراتب الأساسي وليس الإجمالي
-                const capResult = applyDeductionCap(toDecimal(baseSalary), originalDeductions, maxDeductionPercent);
+                // ✅ Apply deduction cap (Saudi Labor Law Article 91 - max 50% of TOTAL CONTRACT SALARY)
+                const maxDeductionPercent = settings.maxDeductionPercent || 50;
+                // ✅ FIX: السقف يُحسب على الراتب التعاقدي الكامل (Total Salary) وليس الأساسي فقط ليكون متوافقاً مع حسابات المعاينة ونظام العمل
+                const contractSalaryDecimal = toDecimal(assignment.totalSalary || assignment.baseSalary);
+                const capResult = applyDeductionCap(contractSalaryDecimal, originalDeductions, maxDeductionPercent);
                 let linesDeductions = originalDeductions;
                 let excessDeductionAmount = ZERO;
 
@@ -794,6 +814,10 @@ export class PayrollRunsService {
             orderBy: { createdAt: 'desc' }
         });
 
+        // جلب إعدادات الرواتب لاستخدامها في الحسابات والسقف
+        const settings = await this.prisma.payrollSettings.findUnique({ where: { companyId } });
+        if (!settings) throw new BadRequestException('إعدادات الرواتب غير موجودة');
+
         const excludedIds = new Set(dto.excludedEmployeeIds || []);
 
         const employees = await this.prisma.user.findMany({
@@ -838,6 +862,58 @@ export class PayrollRunsService {
         const leaveDedsPreview = await this.adjustmentsService.getLeaveDeductionsPreview(companyId, dto.periodId);
         const disciplinaryDedsPreview = await this.adjustmentsService.getDisciplinaryDeductionsPreview(companyId, dto.periodId);
         const custodyDedsPreview = await this.adjustmentsService.getCustodyDeductionsPreview(companyId, dto.periodId);
+
+        // ✅ جلب الديون المُرحّلة من الشهور السابقة فقط (استثناء الفترة الحالية)
+        // 🔧 FIX: الديون من نفس الفترة يجب ألا تُضاف كخصومات - تم ترحيلها بالفعل
+        const previousDebts = await this.prisma.employeeDebtLedger.findMany({
+            where: {
+                companyId,
+                remainingBalance: { gt: 0 },
+                // ✅ استثناء الديون من الفترة الحالية لتجنب الترحيل الدائري
+                periodId: { not: dto.periodId },
+            },
+            include: {
+                employee: {
+                    select: {
+                        id: true,
+                        firstName: true,
+                        lastName: true,
+                        employeeCode: true,
+                    },
+                },
+                period: {
+                    select: {
+                        month: true,
+                        year: true,
+                    },
+                },
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        // بناء map للديون السابقة لكل موظف
+        const previousDebtsMap = new Map<string, { total: number; debts: any[] }>();
+        for (const debt of previousDebts) {
+            const empId = debt.employeeId;
+            const remaining = Number(debt.remainingBalance);
+            if (!previousDebtsMap.has(empId)) {
+                previousDebtsMap.set(empId, { total: 0, debts: [] });
+            }
+            const entry = previousDebtsMap.get(empId)!;
+            entry.total += remaining;
+            entry.debts.push({
+                debtId: debt.id,
+                sourceType: debt.sourceType,
+                originalAmount: Number(debt.originalAmount),
+                paidAmount: Number(debt.originalAmount) - Number(debt.remainingBalance),
+                remainingBalance: remaining,
+                reason: debt.reason,
+                sourceMonth: debt.period?.month || null,
+                sourceYear: debt.period?.year || null,
+            });
+        }
+
+        this.logger.log(`📊 Preview: Found ${previousDebts.length} active debts for ${previousDebtsMap.size} employees`);
 
         // Build helper maps for efficient lookup
         const attendanceMap = new Map<string, number>();
@@ -916,7 +992,7 @@ export class PayrollRunsService {
                 .map(pl => ({ name: pl.componentName, code: pl.componentCode, amount: pl.amount }));
 
             const deductionItems = (calculation.policyLines || [])
-                .filter(pl => pl.sign === 'DEDUCTION')
+                .filter(pl => pl.sign === 'DEDUCTION' && !pl.isEmployerContribution)
                 .map(pl => ({ name: pl.componentName, code: pl.componentCode, amount: pl.amount }));
 
             // ✅ إضافة السلف للمعاينة - Display only, NOT added to deductions
@@ -944,36 +1020,16 @@ export class PayrollRunsService {
             //     deductionItems.push({ name: 'خصم حضور وانصراف (معتمد)', code: 'ATT_DED', amount: toNumber(attendanceAmt) });
             // }
 
-            const leaveAmt = toDecimal(leaveMap.get(employee.id) || 0);
-            if (isPositive(leaveAmt)) {
-                deductionItems.push({ name: 'خصم إجازات (معتمد)', code: 'LEAVE_DED', amount: toNumber(leaveAmt) });
-            }
+            // ❌ REMOVED: Redundant fetching of disciplinary/custody/leaves
+            // They are already included in calculation.policyLines from the calculator.
+            // Adding them here would result in DOUBLE-COUNTING deductions.
 
-            // ✅ Add Disciplinary & Custody deductions
-            const discDeds = disciplinaryMap.get(employee.id) || [];
-            let totalDisc = ZERO;
-            for (const d of discDeds) {
-                const discAmt = Number(d.amount || 0);
-                if (discAmt > 0) {
-                    const amt = toDecimal(discAmt);
-                    totalDisc = add(totalDisc, amt);
-                    deductionItems.push({ name: d.reason || 'جزاء تأديبي', code: 'DISC_DED', amount: discAmt });
-                }
-            }
-
-            const custDeds = custodyMap.get(employee.id) || [];
-            let totalCust = ZERO;
-            for (const d of custDeds) {
-                const custAmt = Number(d.amount || 0);
-                if (custAmt > 0) {
-                    const amt = toDecimal(custAmt);
-                    totalCust = add(totalCust, amt);
-                    deductionItems.push({ name: d.reason || 'خصم عهدة', code: 'CUST_DED', amount: custAmt });
-                }
-            }
+            const leaveAmt = ZERO; // Keep as ZERO because calculation.policyLines already has UNPAID_LEAVE_DED
+            const totalDisc = ZERO; // Keep as ZERO because calculation.policyLines already has DISC_ADJ
+            const totalCust = ZERO; // Keep as ZERO because calculation.policyLines already has DISC_ADJ
 
             // ✅ إضافة التعديلات اليدوية المكتوبة في الـ Wizard فقط (dto.adjustments)
-            // ملاحظة: العمولات والمكافآت والتسويات المسجلة في الـ DB تم جلبها بالفعل في calculation.policyLines
+            // هذه التعديلات غير موجودة في الـ DB بعد، لذا يجب إضافتها لمحرك الحساب
             let wizardBonus: Decimal = ZERO;
             let wizardDeduction: Decimal = ZERO;
             const wizardEmployeeAdjustments = (dto.adjustments || []).find(a => (a as any).employeeId === employee.id)?.items || [];
@@ -1002,19 +1058,72 @@ export class PayrollRunsService {
             const finalGross = add(toDecimal(calculation.grossSalary), wizardBonus);
 
             // 🔧 FIX: استخدام الخصومات الأصلية قبل السقف من الـ calculator
-            // calculation.totalDeductions = الخصومات بعد السقف (غير صحيح)
-            // calculation.originalDeductionsBeforeCap = الخصومات قبل السقف (صحيح)
+            // calculation.totalDeductions = الخصومات بعد السقف في السيرفيس
+            // ونحن نريد حساب السقف الكلي هنا ليشمل إضافات الـ Wizard والديون السابقة والـ GOSI
             const calculatorDeductions = toDecimal(calculation.originalDeductionsBeforeCap ?? calculation.totalDeductions);
+            const empPreviousDebts = previousDebtsMap.get(employee.id) || { total: 0, debts: [] };
+            const previousDebtsAmount = toDecimal(empPreviousDebts.total);
 
-            // إجمالي الخصومات النهائي = خصومات المحرك الأصلية + الخصومات الموحدة + خصم الـ Wizard
-            const finalDeductions = add(add(add(add(calculatorDeductions, wizardDeduction), ZERO), leaveAmt), add(totalDisc, totalCust));
+            // ✅ 1. ترتيب الخصومات: التأمينات ثم الجزاءات ثم الديون
+            const currentPeriodDeductions = add(calculatorDeductions, wizardDeduction);
+            const finalDeductionsTotal = add(currentPeriodDeductions, previousDebtsAmount);
 
-            // ✅ تطبيق سقف الخصومات 50% من الراتب الأساسي (المادة 91 من نظام العمل السعودي)
-            // السقف يُحسب على راتب العقد (الأساسي) وليس الإجمالي
-            const baseSalaryDecimal = toDecimal(assignment.baseSalary);
-            const capResult = applyDeductionCap(baseSalaryDecimal, finalDeductions, 50);
+            // ✅ 2. تطبيق السقف (المادة 91)
+            const maxDeductionPercent = settings.maxDeductionPercent || 50;
+            const contractSalaryDecimal = toDecimal(assignment.totalSalary || assignment.baseSalary);
+            const capResult = applyDeductionCap(contractSalaryDecimal, finalDeductionsTotal, maxDeductionPercent);
+
+            this.logger.debug(`[CAP_DEBUG] Employee: ${employee.firstName}, Gross: ${finalGross}, Contract: ${contractSalaryDecimal}, Total Before Cap: ${finalDeductionsTotal}, Capped: ${capResult.cappedDeductions}`);
             const cappedDeductions = capResult.cappedDeductions;
-            const deferredAmount = capResult.excessAmount; // الخصومات المرحلة للشهور التالية
+            const deferredAmount = capResult.excessAmount;
+
+            // ✅ 3. توزيع المبلغ المخصوم فعلياً على البنود للعرض (Label adjustment)
+            // إذا تم تفعيل السقف، نريد عرض المبالغ التي استقطعت "فعلياً"
+            let remainingCap = cappedDeductions;
+
+            // أ. استقطاع بنود الفترة الحالية أولاً
+            const appliedCurrent = min(currentPeriodDeductions, remainingCap);
+            remainingCap = sub(remainingCap, appliedCurrent);
+
+            // ب. ما تبقى من السقف يذهب لسداد الديون القديمة
+            const appliedDebt = min(previousDebtsAmount, remainingCap);
+
+            // ✅ 4. تحديث قائمة الديون للعرض لتظهر فقط المبلغ المستقطع
+            if (isPositive(previousDebtsAmount)) {
+                // مسح أي بنود ديون قديمة (سواء من المحرك أو من تعديلات سابقة)
+                const otherItems = deductionItems.filter(item =>
+                    item.code !== 'DEBT_DED' &&
+                    item.code !== 'PREV_DEBT' &&
+                    item.code !== 'DEBT_REPAYMENT'
+                );
+
+                let debtToDistribute = appliedDebt;
+                const newDebtItems = [];
+
+                for (const debt of empPreviousDebts.debts) {
+                    if (isZero(debtToDistribute)) break;
+
+                    const amountToDeduct = min(toDecimal(debt.remainingBalance), debtToDistribute);
+                    if (isZero(amountToDeduct)) continue;
+
+                    debtToDistribute = sub(debtToDistribute, amountToDeduct);
+
+                    newDebtItems.push({
+                        name: `سداد ديون/خصومات مرحلة (Debt Repayment)`,
+                        code: 'DEBT_DED',
+                        amount: toNumber(amountToDeduct),
+                        originalAmount: debt.remainingBalance,
+                        debtId: debt.debtId,
+                        sourceMonth: debt.sourceMonth,
+                        sourceYear: debt.sourceYear,
+                        isCapped: amountToDeduct < toDecimal(debt.remainingBalance)
+                    });
+                }
+
+                // تحديث القائمة النهائية بالبنود المفلترة والديون الموزعة
+                deductionItems.length = 0;
+                deductionItems.push(...otherItems, ...newDebtItems);
+            }
 
             // ✅ حساب صافي الراتب باستخدام الخصومات المحددة بالسقف
             const netResult = calculateNetSalary(finalGross, cappedDeductions);
@@ -1024,6 +1133,7 @@ export class PayrollRunsService {
             totalDeductions = add(totalDeductions, cappedDeductions); // Use capped deductions for totals
             totalNet = add(totalNet, finalNet);
             totalAdvances = add(totalAdvances, employeeAdvanceAmount);
+
 
             const branchName = (employee as any).branch?.name || 'غير محدد';
             const deptName = (employee as any).department?.name || 'غير محدد';
@@ -1037,6 +1147,9 @@ export class PayrollRunsService {
             byDepartment[deptName].count++;
             byDepartment[deptName].gross = add(byDepartment[deptName].gross, finalGross);
             byDepartment[deptName].net = add(byDepartment[deptName].net, finalNet);
+
+            // ✅ empPreviousDebts تم جلبه بالفعل أعلاه واستخدامه في حساب الخصومات
+
 
             employeePreviews.push({
                 id: employee.id,
@@ -1052,7 +1165,7 @@ export class PayrollRunsService {
                 gross: toNumber(finalGross),
                 deductions: toNumber(cappedDeductions), // ✅ الخصومات المطبقة (بعد السقف 50%)
                 deferredDeductions: toNumber(deferredAmount), // ✅ الخصومات المرحلة للشهر التالي
-                originalDeductions: toNumber(finalDeductions), // ✅ الخصومات الأصلية قبل السقف
+                originalDeductions: toNumber(finalDeductionsTotal), // ✅ الخصومات الأصلية قبل السقف
                 wasCapped: capResult.wasCapped, // ✅ هل تم تطبيق السقف؟
                 gosi: toNumber(gosiAmount),
                 advances: toNumber(employeeAdvanceAmount),
@@ -1062,6 +1175,11 @@ export class PayrollRunsService {
                 advanceDetails,
                 adjustments: wizardEmployeeAdjustments,
                 excluded: false,
+                // ✅ الديون المُرحّلة من الشهور السابقة
+                previousDebts: empPreviousDebts.total > 0 ? {
+                    total: empPreviousDebts.total,
+                    debts: empPreviousDebts.debts,
+                } : null,
             });
         }
 
@@ -1135,6 +1253,23 @@ export class PayrollRunsService {
             })),
             employees: employeePreviews,
             gosiEnabled: !!gosiConfig,
+            // ✅ ملخص الديون المُرحّلة من الشهور السابقة
+            deferredDebtsSummary: {
+                employeesWithDebts: previousDebtsMap.size,
+                totalDebts: previousDebts.length,
+                totalAmount: previousDebts.reduce((sum, d) => sum + Number(d.remainingBalance), 0),
+                debts: previousDebts.map(d => ({
+                    debtId: d.id,
+                    employeeId: d.employeeId,
+                    employeeName: d.employee ? `${d.employee.firstName} ${d.employee.lastName}` : 'غير معروف',
+                    employeeCode: d.employee?.employeeCode || '',
+                    sourceType: d.sourceType,
+                    remainingBalance: Number(d.remainingBalance),
+                    reason: d.reason,
+                    sourceMonth: d.period?.month || null,
+                    sourceYear: d.period?.year || null,
+                })),
+            },
         };
     }
 

@@ -46,7 +46,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     emit(const ProfileLoading());
 
     try {
-      final response = await apiClient.dio.get('/auth/me');
+      final response = await apiClient.getMyProfile();
 
       if (response.statusCode == 200 && response.data != null) {
         final userData = response.data['data'] ?? response.data;
@@ -80,7 +80,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     }
 
     try {
-      final response = await apiClient.dio.get('/auth/me');
+      final response = await apiClient.getMyProfile();
 
       if (response.statusCode == 200 && response.data != null) {
         final userData = response.data['data'] ?? response.data;
@@ -140,7 +140,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       if (event.phone != null) updateData['phone'] = event.phone;
       if (event.email != null) updateData['email'] = event.email;
 
-      final response = await apiClient.dio.patch('/auth/profile', data: updateData);
+      final response = await apiClient.updateMyProfile(updateData);
 
       if (response.statusCode == 200 && response.data != null) {
         final userData = response.data['data'] ?? response.data;
@@ -195,17 +195,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ));
 
     try {
-      final formData = FormData.fromMap({
-        'avatar': await MultipartFile.fromFile(
-          event.imagePath,
-          filename: event.imagePath.split('/').last,
-        ),
-      });
-
-      final response = await apiClient.dio.post(
-        '/auth/profile/avatar',
-        data: formData,
-      );
+      final response = await apiClient.uploadAvatar(event.imagePath);
 
       if (response.statusCode == 200 && response.data != null) {
         final avatarUrl = response.data['avatarUrl'] ?? response.data['data']?['avatarUrl'];
@@ -304,10 +294,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ));
 
     try {
-      final response = await apiClient.dio.post('/auth/change-password', data: {
-        'currentPassword': event.currentPassword,
-        'newPassword': event.newPassword,
-      });
+      final response = await apiClient.changeMyPassword(event.currentPassword, event.newPassword);
 
       if (response.statusCode == 200) {
         emit(const PasswordChangeSuccess(
@@ -347,7 +334,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     Emitter<ProfileState> emit,
   ) async {
     try {
-      final response = await apiClient.dio.get('/employee-profile/${event.userId}/documents');
+      final response = await apiClient.getEmployeeDocuments(event.userId);
 
       if (response.statusCode == 200 && response.data != null) {
         final data = response.data['data'];
@@ -386,19 +373,12 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ));
 
     try {
-      final formData = FormData.fromMap({
-        'file': await MultipartFile.fromFile(
-          event.filePath,
-          filename: event.filePath.split('/').last,
-        ),
-        'type': event.documentType,
-        if (event.title != null) 'title': event.title,
-        if (event.expiryDate != null) 'expiryDate': event.expiryDate!.toIso8601String(),
-      });
-
-      final response = await apiClient.dio.post(
-        '/employee-profile/${event.userId}/documents',
-        data: formData,
+      final response = await apiClient.uploadEmployeeDocument(
+        event.userId,
+        filePath: event.filePath,
+        documentType: event.documentType,
+        title: event.title,
+        expiryDate: event.expiryDate,
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
@@ -455,9 +435,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ));
 
     try {
-      final response = await apiClient.dio.delete(
-        '/employee-profile/${event.userId}/documents/${event.documentId}',
-      );
+      final response = await apiClient.deleteEmployeeDocument(event.userId, event.documentId);
 
       if (response.statusCode == 200) {
         _cachedDocuments = _cachedDocuments
@@ -498,7 +476,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     Emitter<ProfileState> emit,
   ) async {
     try {
-      final response = await apiClient.dio.get('/employee-profile/${event.userId}/emergency-contacts');
+      final response = await apiClient.getEmergencyContacts(event.userId);
 
       if (response.statusCode == 200 && response.data != null) {
         final contactsData = response.data['data'] as List<dynamic>? ?? [];
@@ -548,14 +526,11 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ));
 
     try {
-      final response = await apiClient.dio.post(
-        '/employee-profile/${event.userId}/emergency-contacts',
-        data: {
-          'name': event.name,
-          'phone': event.phone,
-          'relationship': event.relationship,
-        },
-      );
+      final response = await apiClient.addEmergencyContact(event.userId, {
+        'name': event.name,
+        'phone': event.phone,
+        'relationship': event.relationship,
+      });
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final contactData = response.data['data'] ?? response.data;
@@ -610,14 +585,11 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ));
 
     try {
-      final response = await apiClient.dio.patch(
-        '/employee-profile/${event.userId}/emergency-contacts/${event.contactId}',
-        data: {
-          'name': event.name,
-          'phone': event.phone,
-          'relationship': event.relationship,
-        },
-      );
+      final response = await apiClient.updateEmergencyContact(event.userId, event.contactId, {
+        'name': event.name,
+        'phone': event.phone,
+        'relationship': event.relationship,
+      });
 
       if (response.statusCode == 200) {
         final contactData = response.data['data'] ?? response.data;
@@ -674,9 +646,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ));
 
     try {
-      final response = await apiClient.dio.delete(
-        '/employee-profile/${event.userId}/emergency-contacts/${event.contactId}',
-      );
+      final response = await apiClient.deleteEmergencyContact(event.userId, event.contactId);
 
       if (response.statusCode == 200) {
         _cachedEmergencyContacts = _cachedEmergencyContacts

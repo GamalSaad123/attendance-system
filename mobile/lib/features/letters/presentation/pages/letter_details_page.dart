@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../bloc/letters_bloc.dart';
 
@@ -343,7 +344,7 @@ class _LetterDetailsPageState extends State<LetterDetailsPage> {
                                   }
                                   final fullUrl = url.startsWith('http') 
                                       ? url 
-                                      : 'http://72.61.239.170:3000$url';
+                                      : '${AppConfig.fileBaseUrl}$url';
                                   final uri = Uri.parse(fullUrl);
                                   if (await canLaunchUrl(uri)) {
                                     await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -437,7 +438,7 @@ class _LetterDetailsPageState extends State<LetterDetailsPage> {
                                 onTap: () async {
                                   final fullUrl = url.startsWith('http') 
                                       ? url 
-                                      : 'http://72.61.239.170:3000$url';
+                                      : '${AppConfig.fileBaseUrl}$url';
                                   final uri = Uri.parse(fullUrl);
                                   if (await canLaunchUrl(uri)) {
                                     await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -546,4 +547,3 @@ class _LetterDetailsPageState extends State<LetterDetailsPage> {
     );
   }
 }
-

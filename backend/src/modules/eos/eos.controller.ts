@@ -20,8 +20,12 @@ export class EosController {
     @Post('calculate/:userId')
     @Roles('ADMIN', 'HR')
     @ApiOperation({ summary: 'حساب مكافأة نهاية الخدمة لموظف (معاينة)' })
-    calculateEos(@Param('userId') userId: string, @Body() dto: CalculateEosDto) {
-        return this.service.calculateEos(userId, dto);
+    calculateEos(
+        @Param('userId') userId: string,
+        @Body() dto: CalculateEosDto,
+        @CurrentUser('companyId') companyId: string,  // 🔒 Security: Add companyId
+    ) {
+        return this.service.calculateEos(userId, companyId, dto);
     }
 
     // ========================================

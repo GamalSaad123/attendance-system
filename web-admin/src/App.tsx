@@ -23,6 +23,7 @@ const PermissionAuditPage = lazy(() => import('@/pages/permissions/PermissionAud
 const JobTitlesPage = lazy(() => import('@/pages/job-titles/JobTitlesPage'));
 const NotificationsPage = lazy(() => import('@/pages/notifications/NotificationsPage'));
 const AdvancesPage = lazy(() => import('@/pages/advances/AdvancesPage'));
+const ExpenseClaimsPage = lazy(() => import('@/pages/expense-claims/ExpenseClaimsPage'));
 const SalaryPage = lazy(() => import('./pages/salary/SalaryPage').then(m => ({ default: m.SalaryPage })));
 const PayrollRunNewPage = lazy(() => import('./pages/salary/PayrollRunNewPage').then(m => ({ default: m.PayrollRunNewPage })));
 const PayrollRunDetailsPage = lazy(() => import('./pages/salary/PayrollRunDetailsPage').then(m => ({ default: m.PayrollRunDetailsPage })));
@@ -207,6 +208,11 @@ function App() {
           <Route path="advances" element={
             <Suspense fallback={<PageLoader />}>
               <AdvancesPage />
+            </Suspense>
+          } />
+          <Route path="expense-claims" element={
+            <Suspense fallback={<PageLoader />}>
+              <ExpenseClaimsPage />
             </Suspense>
           } />
           <Route path="reports" element={

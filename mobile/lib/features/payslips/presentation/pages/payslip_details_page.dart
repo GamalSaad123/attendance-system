@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../data/models/payslip_model.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/premium_widgets.dart';
 
 class PayslipDetailsPage extends StatelessWidget {
   final PayslipModel payslip;
@@ -9,12 +11,14 @@ class PayslipDetailsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.primaryColor,
       appBar: AppBar(
         title: Text('راتب ${payslip.periodLabel}'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+      body: PremiumFadeView(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -45,8 +49,9 @@ class PayslipDetailsPage extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }
 
 class _SummaryCard extends StatelessWidget {
@@ -56,75 +61,57 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          gradient: LinearGradient(
-            colors: [
-              Theme.of(context).primaryColor,
-              Theme.of(context).primaryColor.withOpacity(0.8),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+    return OfficialCard(
+      backgroundColor: AppTheme.primaryColor,
+      showChampagneAccent: true,
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
+      child: Column(
+        children: [
+          Text(
+            'صافي الراتب المستحق',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.7),
+              fontSize: 14,
+              letterSpacing: 0.5,
+            ),
           ),
-        ),
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            Text(
-              'صافي الراتب',
-              style: TextStyle(
-                color: Colors.white.withOpacity(0.9),
-                fontSize: 14,
+          const SizedBox(height: 12),
+          AnimatedCounter(
+            value: payslip.netSalary,
+            suffix: ' ر.س',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 40,
+              fontWeight: FontWeight.bold,
+              letterSpacing: -1,
+            ),
+          ),
+          const SizedBox(height: 32),
+          const DashedDivider(color: Colors.white),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Expanded(
+                child: _SummaryItem(
+                  label: 'الراتب الأساسي',
+                  value: payslip.baseSalary,
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${payslip.netSalary.toStringAsFixed(0)} ر.س',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
+              Expanded(
+                child: _SummaryItem(
+                  label: 'إجمالي البدلات',
+                  value: payslip.grossSalary - payslip.baseSalary,
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: _SummaryItem(
-                    label: 'راتب العقد',
-                    value: payslip.baseSalary,
-                  ),
+              Expanded(
+                child: _SummaryItem(
+                  label: 'إجمالي الخصومات',
+                  value: payslip.totalDeductions,
                 ),
-                Container(
-                  width: 1,
-                  height: 40,
-                  color: Colors.white.withOpacity(0.3),
-                ),
-                Expanded(
-                  child: _SummaryItem(
-                    label: 'الإجمالي',
-                    value: payslip.grossSalary,
-                  ),
-                ),
-                Container(
-                  width: 1,
-                  height: 40,
-                  color: Colors.white.withOpacity(0.3),
-                ),
-                Expanded(
-                  child: _SummaryItem(
-                    label: 'الخصومات',
-                    value: payslip.totalDeductions,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -176,47 +163,64 @@ class _SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = items.fold<double>(0, (sum, item) => sum + item.amount);
 
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-            const SizedBox(height: 12),
-            if (items.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('لا توجد بنود', style: TextStyle(color: Colors.grey)),
-              )
-            else
-              ...items.map((item) => _LineItem(item: item, isEarning: isEarning)),
-            const Divider(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'المجموع',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+    return OfficialCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: isEarning ? AppTheme.successColor : AppTheme.errorColor,
+                  borderRadius: BorderRadius.circular(2),
                 ),
-                Text(
-                  '${total.toStringAsFixed(0)} ر.س',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: isEarning ? Colors.green : Colors.red,
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: AppTheme.primaryColor,
                 ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (items.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('لا توجد بنود حالياً', style: TextStyle(color: AppTheme.textSecondaryLight)),
+            )
+          else
+            ...items.map((item) => _LineItem(item: item, isEarning: isEarning)),
+          const SizedBox(height: 12),
+          const DashedDivider(),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'المجموع الفرعي',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textSecondaryLight,
+                ),
+              ),
+              Text(
+                '${total.toStringAsFixed(2)} ر.س',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: isEarning ? AppTheme.successColor : AppTheme.errorColor,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

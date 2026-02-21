@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/widgets/premium_widgets.dart';
 import '../../data/models/disciplinary_case_model.dart';
 
 /// بطاقة عرض قضية جزاء
@@ -14,10 +15,10 @@ class DisciplinaryCaseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    return OfficialCard(
+      showChampagneAccent: _needsAction(),
+      padding: EdgeInsets.zero,
+      backgroundColor: Colors.white,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),

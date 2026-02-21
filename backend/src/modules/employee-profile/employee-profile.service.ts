@@ -319,7 +319,10 @@ export class EmployeeProfileService {
     /**
      * جلب ملخص البروفايل
      */
-    async getOverview(userId: string, companyId: string) {
+    async getOverview(userId: string, companyId: string, requesterId: string) {
+        // 🔒 Security: Check access before returning data
+        await this.checkAccess(userId, companyId, requesterId);
+
         const user = await this.prisma.user.findFirst({
             where: { id: userId, companyId },
             select: {
@@ -388,11 +391,15 @@ export class EmployeeProfileService {
     async getAttendanceStats(
         userIdOrCode: string,
         companyId: string,
+        requesterId: string,
         startDate?: string,
         endDate?: string,
     ): Promise<AttendanceStatsResponse> {
         // تحويل employee_code إلى UUID إذا لزم الأمر
         const userId = await this.resolveUserId(userIdOrCode, companyId);
+
+        // 🔒 Security: Check access before returning data
+        await this.checkAccess(userId, companyId, requesterId);
 
         const start = startDate
             ? new Date(startDate)
@@ -449,9 +456,13 @@ export class EmployeeProfileService {
     async getLeaveHistory(
         userIdOrCode: string,
         companyId: string,
+        requesterId: string,
     ): Promise<LeaveBalanceResponse & { requests: any[] }> {
         // تحويل employee_code إلى UUID إذا لزم الأمر
         const userId = await this.resolveUserId(userIdOrCode, companyId);
+
+        // 🔒 Security: Check access before returning data
+        await this.checkAccess(userId, companyId, requesterId);
 
         const user = await this.prisma.user.findFirst({
             where: { id: userId, companyId },
@@ -516,9 +527,13 @@ export class EmployeeProfileService {
     async getSalaryInfo(
         userIdOrCode: string,
         companyId: string,
+        requesterId: string,
     ): Promise<SalaryInfoResponse> {
         // تحويل employee_code إلى UUID إذا لزم الأمر
         const userId = await this.resolveUserId(userIdOrCode, companyId);
+
+        // 🔒 Security: Check access before returning salary data (CRITICAL)
+        await this.checkAccess(userId, companyId, requesterId);
 
         // جلب بيانات المستخدم الأساسية
         const user = await this.prisma.user.findFirst({

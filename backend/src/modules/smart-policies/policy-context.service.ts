@@ -999,7 +999,7 @@ export class PolicyContextService {
         try {
             // جلب عناصر العهد للموظف
             const custodyItems = await (this.prisma as any).custodyItem?.findMany?.({
-                where: { assignedToId: employeeId },
+                where: { currentAssigneeId: employeeId },
                 include: { maintenanceRecords: true }
             }) || [];
 

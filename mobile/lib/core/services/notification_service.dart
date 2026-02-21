@@ -231,5 +231,13 @@ class NotificationService {
   Future<void> cancelAllNotifications() async {
     await _localNotifications.cancelAll();
   }
+
+  /// تنظيف الموارد (Forensic Cleanup)
+  Future<void> dispose() async {
+    // Note: FirebaseMessaging listeners usually persist for the app lifecycle
+    // but in a multi-tenant "Nuclear" app, we want to ensure everything is purged.
+    _isInitialized = false;
+    await cancelAllNotifications();
+  }
 }
 

@@ -2,30 +2,27 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/utils/error_handler.dart';
+import '../../../../core/security/attendance_security_helper.dart';
 import '../models/attendance_model.dart';
 
+/// واجهة مصدر بيانات الحضور عن بعد
+/// تدعم جميع الحقول الأمنية الـ 15 المطلوبة من Backend
 abstract class AttendanceRemoteDataSource {
+  /// تسجيل الحضور مع بيانات الأمان الكاملة
   Future<CheckInResponseModel> checkIn({
-    required double latitude,
-    required double longitude,
-    required bool isMockLocation,
-    String? deviceInfo,
-    List<double>? faceEmbedding,
-    String? faceImage,
+    required AttendanceSecurityPayload securityPayload,
   });
 
+  /// تسجيل الانصراف مع بيانات الأمان الكاملة
   Future<CheckOutResponseModel> checkOut({
-    required double latitude,
-    required double longitude,
-    required bool isMockLocation,
-    String? deviceInfo,
+    required AttendanceSecurityPayload securityPayload,
     String? notes,
-    List<double>? faceEmbedding,
-    String? faceImage,
   });
 
+  /// جلب حضور اليوم
   Future<TodayAttendanceResponseModel> getTodayAttendance();
 
+  /// جلب سجل الحضور
   Future<AttendanceHistoryResponseModel> getAttendanceHistory({
     DateTime? startDate,
     DateTime? endDate,
@@ -34,12 +31,38 @@ abstract class AttendanceRemoteDataSource {
     int limit = 30,
   });
 
+  /// جلب إحصائيات الشهر
   Future<MonthlyStatsResponseModel> getMonthlyStats({
     required int year,
     required int month,
   });
+
+  // === Legacy Methods (Backward Compatible) ===
+  // سيتم إزالتها في الإصدار القادم
+
+  @Deprecated('Use checkIn with AttendanceSecurityPayload instead')
+  Future<CheckInResponseModel> checkInLegacy({
+    required double latitude,
+    required double longitude,
+    required bool isMockLocation,
+    String? deviceInfo,
+    List<double>? faceEmbedding,
+    String? faceImage,
+  });
+
+  @Deprecated('Use checkOut with AttendanceSecurityPayload instead')
+  Future<CheckOutResponseModel> checkOutLegacy({
+    required double latitude,
+    required double longitude,
+    required bool isMockLocation,
+    String? deviceInfo,
+    String? notes,
+    List<double>? faceEmbedding,
+    String? faceImage,
+  });
 }
 
+/// تنفيذ مصدر بيانات الحضور مع الأمان الكامل
 class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
   final ApiClient _apiClient;
 
@@ -47,22 +70,11 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
 
   @override
   Future<CheckInResponseModel> checkIn({
-    required double latitude,
-    required double longitude,
-    required bool isMockLocation,
-    String? deviceInfo,
-    List<double>? faceEmbedding,
-    String? faceImage,
+    required AttendanceSecurityPayload securityPayload,
   }) async {
     try {
-      final response = await _apiClient.checkIn({
-        'latitude': latitude,
-        'longitude': longitude,
-        'isMockLocation': isMockLocation,
-        'deviceInfo': deviceInfo,
-        if (faceEmbedding != null) 'faceEmbedding': faceEmbedding,
-        if (faceImage != null) 'faceImage': faceImage,
-      });
+      // إرسال جميع الـ 15 حقل للـ Backend
+      final response = await _apiClient.checkIn(securityPayload.toCheckInPayload());
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return CheckInResponseModel.fromJson(response.data);
@@ -85,24 +97,14 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
 
   @override
   Future<CheckOutResponseModel> checkOut({
-    required double latitude,
-    required double longitude,
-    required bool isMockLocation,
-    String? deviceInfo,
+    required AttendanceSecurityPayload securityPayload,
     String? notes,
-    List<double>? faceEmbedding,
-    String? faceImage,
   }) async {
     try {
-      final response = await _apiClient.checkOut({
-        'latitude': latitude,
-        'longitude': longitude,
-        'isMockLocation': isMockLocation,
-        'deviceInfo': deviceInfo,
-        'notes': notes,
-        if (faceEmbedding != null) 'faceEmbedding': faceEmbedding,
-        if (faceImage != null) 'faceImage': faceImage,
-      });
+      // إرسال جميع الـ 15 حقل + الملاحظات للـ Backend
+      final response = await _apiClient.checkOut(
+        securityPayload.toCheckOutPayload(notes: notes),
+      );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return CheckOutResponseModel.fromJson(response.data);
@@ -194,5 +196,86 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       throw ServerException(message: 'فشل جلب الإحصائيات');
     }
   }
-}
 
+  // === Legacy Methods (Backward Compatible) ===
+
+  @override
+  @Deprecated('Use checkIn with AttendanceSecurityPayload instead')
+  Future<CheckInResponseModel> checkInLegacy({
+    required double latitude,
+    required double longitude,
+    required bool isMockLocation,
+    String? deviceInfo,
+    List<double>? faceEmbedding,
+    String? faceImage,
+  }) async {
+    try {
+      final response = await _apiClient.checkIn({
+        'latitude': latitude,
+        'longitude': longitude,
+        'isMockLocation': isMockLocation,
+        'deviceInfo': deviceInfo,
+        if (faceEmbedding != null) 'faceEmbedding': faceEmbedding,
+        if (faceImage != null) 'faceImage': faceImage,
+      });
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return CheckInResponseModel.fromJson(response.data);
+      }
+
+      throw ServerException(
+        message: response.data['message'] ?? 'فشل تسجيل الحضور',
+        statusCode: response.statusCode,
+      );
+    } on DioException catch (e) {
+      throw ServerException(
+        message: ErrorHandler.handleDioError(e),
+        statusCode: e.response?.statusCode,
+      );
+    } catch (e) {
+      if (e is ServerException) rethrow;
+      throw ServerException(message: ErrorHandler.handleError(e, defaultMessage: 'فشل تسجيل الحضور'));
+    }
+  }
+
+  @override
+  @Deprecated('Use checkOut with AttendanceSecurityPayload instead')
+  Future<CheckOutResponseModel> checkOutLegacy({
+    required double latitude,
+    required double longitude,
+    required bool isMockLocation,
+    String? deviceInfo,
+    String? notes,
+    List<double>? faceEmbedding,
+    String? faceImage,
+  }) async {
+    try {
+      final response = await _apiClient.checkOut({
+        'latitude': latitude,
+        'longitude': longitude,
+        'isMockLocation': isMockLocation,
+        'deviceInfo': deviceInfo,
+        'notes': notes,
+        if (faceEmbedding != null) 'faceEmbedding': faceEmbedding,
+        if (faceImage != null) 'faceImage': faceImage,
+      });
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return CheckOutResponseModel.fromJson(response.data);
+      }
+
+      throw ServerException(
+        message: response.data['message'] ?? 'فشل تسجيل الانصراف',
+        statusCode: response.statusCode,
+      );
+    } on DioException catch (e) {
+      throw ServerException(
+        message: ErrorHandler.handleDioError(e),
+        statusCode: e.response?.statusCode,
+      );
+    } catch (e) {
+      if (e is ServerException) rethrow;
+      throw ServerException(message: ErrorHandler.handleError(e, defaultMessage: 'فشل تسجيل الانصراف'));
+    }
+  }
+}

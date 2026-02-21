@@ -354,7 +354,7 @@ class _CheckInOutPageState extends State<CheckInOutPage> {
             children: reminders.map((time) {
               final isSelected = _selectedReminder == time;
               return Padding(
-                padding: const EdgeInsets.only(left: 8),
+                padding: const EdgeInsetsDirectional.only(start: 8),
                 child: GestureDetector(
                   onTap: () {
                     setState(() {
@@ -508,7 +508,7 @@ class _CheckInOutPageState extends State<CheckInOutPage> {
 
   Widget _buildTimelineDivider(bool isDark) {
     return Container(
-      margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
+      margin: const EdgeInsetsDirectional.only(end: 6, top: 4, bottom: 4),
       width: 2,
       height: 30,
       color: isDark ? Colors.white24 : Colors.grey[300],

@@ -186,6 +186,59 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
           ),
           const SizedBox(height: 16),
 
+          // Progress section
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.trending_up, size: 20),
+                      const SizedBox(width: 8),
+                      const Text('نسبة الإنجاز', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      const Spacer(),
+                      Text(
+                        '${((task.progress ?? 0) * 100).toInt()}%',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: _getProgressColor(task.progress ?? 0),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: _getProgressColor(task.progress ?? 0),
+                      inactiveTrackColor: Colors.grey[300],
+                      thumbColor: _getProgressColor(task.progress ?? 0),
+                      overlayColor: _getProgressColor(task.progress ?? 0).withValues(alpha: 0.2),
+                    ),
+                    child: Slider(
+                      value: (task.progress ?? 0).clamp(0.0, 1.0),
+                      onChanged: (value) {
+                        // Update locally for visual feedback
+                      },
+                      onChangeEnd: (value) => _updateProgress(value),
+                    ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _buildProgressMilestone('لم يبدأ', 0.0, task.progress ?? 0),
+                      _buildProgressMilestone('منتصف', 0.5, task.progress ?? 0),
+                      _buildProgressMilestone('مكتمل', 1.0, task.progress ?? 0),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
           // Info section
           Card(
             child: Padding(
@@ -264,6 +317,39 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
 
   void _updateStatus(String newStatus) {
     context.read<TasksBloc>().add(UpdateTaskStatus(widget.taskId, newStatus));
+  }
+
+  void _updateProgress(double progress) {
+    context.read<TasksBloc>().add(UpdateTaskProgress(widget.taskId, progress));
+  }
+
+  Color _getProgressColor(double progress) {
+    if (progress >= 1.0) return Colors.green;
+    if (progress >= 0.7) return Colors.lightGreen;
+    if (progress >= 0.5) return Colors.orange;
+    if (progress >= 0.3) return Colors.amber;
+    return Colors.red;
+  }
+
+  Widget _buildProgressMilestone(String label, double value, double currentProgress) {
+    final isReached = currentProgress >= value;
+    return Column(
+      children: [
+        Icon(
+          isReached ? Icons.check_circle : Icons.radio_button_unchecked,
+          size: 16,
+          color: isReached ? Colors.green : Colors.grey[400],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            color: isReached ? Colors.green : Colors.grey[600],
+          ),
+        ),
+      ],
+    );
   }
 
   void _addComment() {

@@ -25,7 +25,7 @@ class _MyGoalsPageState extends State<MyGoalsPage> {
     setState(() => _loading = true);
     try {
       final apiClient = getIt<ApiClient>();
-      final response = await apiClient.dio.get('/goals/my-goals');
+      final response = await apiClient.getMyGoals();
       if (response.statusCode == 200) {
         setState(() {
           _goals = response.data is List ? response.data : (response.data['data'] ?? []);
@@ -262,7 +262,7 @@ class _GoalCard extends StatelessWidget {
               try {
                 final progress = int.tryParse(controller.text) ?? 0;
                 final apiClient = getIt<ApiClient>();
-                await apiClient.dio.patch('/goals/${goal['id']}', data: {'progress': progress});
+                await apiClient.updateGoalProgress(goal['id'], progress);
                 Navigator.pop(context);
                 onUpdate();
               } catch (e) {

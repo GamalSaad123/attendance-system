@@ -38,9 +38,10 @@ export class BranchesService {
     });
   }
 
-  async findBranchById(id: string) {
-    const branch = await this.prisma.branch.findUnique({
-      where: { id },
+  async findBranchById(id: string, companyId: string) {
+    // 🔒 Security: Filter by companyId to prevent cross-tenant access
+    const branch = await this.prisma.branch.findFirst({
+      where: { id, companyId },
       include: {
         departments: true,
         schedules: true,
@@ -72,9 +73,10 @@ export class BranchesService {
     });
   }
 
-  async deleteBranch(id: string) {
-    const branch = await this.prisma.branch.findUnique({
-      where: { id },
+  async deleteBranch(id: string, companyId: string) {
+    // 🔒 Security: Filter by companyId to prevent cross-tenant access
+    const branch = await this.prisma.branch.findFirst({
+      where: { id, companyId },
       include: { _count: { select: { users: true } } },
     });
 
@@ -141,8 +143,9 @@ export class BranchesService {
     });
   }
 
-  async updateDepartment(id: string, updateData: Partial<CreateDepartmentDto>) {
-    const department = await this.prisma.department.findUnique({ where: { id } });
+  async updateDepartment(id: string, updateData: Partial<CreateDepartmentDto>, companyId: string) {
+    // 🔒 Security: Filter by companyId to prevent cross-tenant access
+    const department = await this.prisma.department.findFirst({ where: { id, companyId } });
 
     if (!department) {
       throw new NotFoundException('القسم غير موجود');
@@ -154,9 +157,10 @@ export class BranchesService {
     });
   }
 
-  async deleteDepartment(id: string) {
-    const department = await this.prisma.department.findUnique({
-      where: { id },
+  async deleteDepartment(id: string, companyId: string) {
+    // 🔒 Security: Filter by companyId to prevent cross-tenant access
+    const department = await this.prisma.department.findFirst({
+      where: { id, companyId },
       include: { _count: { select: { users: true } } },
     });
 
@@ -174,7 +178,11 @@ export class BranchesService {
 
   // ============ Schedule Methods ============
 
-  async updateBranchSchedule(branchId: string, schedules: any[]) {
+  async updateBranchSchedule(branchId: string, schedules: any[], companyId: string) {
+    // 🔒 Security: Verify branch belongs to same company
+    const branch = await this.prisma.branch.findFirst({ where: { id: branchId, companyId } });
+    if (!branch) throw new NotFoundException('الفرع غير موجود');
+
     // Delete existing schedules
     await this.prisma.workSchedule.deleteMany({ where: { branchId } });
 

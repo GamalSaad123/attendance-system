@@ -260,7 +260,7 @@ class _CheckInOutCardState extends State<CheckInOutCard> {
       }
       
       // تسجيل الحضور مع إرسال الـ embedding والصورة للـ backend
-      context.read<AttendanceBloc>().add(CheckInEvent(
+      context.read<AttendanceBloc>().add(CheckInSecureEvent(
         faceEmbedding: embedding,
         faceImage: faceImageBase64,
       ));
@@ -283,7 +283,7 @@ class _CheckInOutCardState extends State<CheckInOutCard> {
 
     if (result != null && result['success'] == true && context.mounted) {
       final embedding = result['embedding'] as List<double>?;
-      context.read<AttendanceBloc>().add(CheckOutEvent(faceEmbedding: embedding));
+      context.read<AttendanceBloc>().add(CheckOutSecureEvent(faceEmbedding: embedding));
     }
   }
 }

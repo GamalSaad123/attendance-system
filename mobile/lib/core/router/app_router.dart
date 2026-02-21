@@ -9,6 +9,9 @@ import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/home/presentation/pages/home_page.dart';
 import '../../features/home/presentation/pages/main_layout.dart';
 import '../../features/home/presentation/pages/pending_requests_page.dart';
+import '../../features/home/presentation/pages/access_denied_page.dart';
+import '../services/permissions_service.dart';
+import 'route_guard.dart';
 import '../../features/attendance/presentation/pages/attendance_history_page.dart';
 import '../../features/attendance/presentation/pages/monthly_stats_page.dart';
 import '../../features/leaves/presentation/pages/leaves_page.dart';
@@ -47,6 +50,45 @@ import '../../features/social_feed/presentation/pages/social_feed_page.dart';
 import '../../features/social_feed/presentation/pages/post_detail_page.dart';
 import '../../features/social_feed/data/models/post_model.dart';
 import '../../features/payslips/presentation/pages/payslips_page.dart';
+import '../../features/bank_accounts/presentation/pages/my_bank_accounts_page.dart';
+import '../../features/debts/presentation/pages/my_debts_page.dart';
+import '../../features/contracts/presentation/pages/my_contracts_page.dart';
+import '../../features/eos/presentation/pages/eos_terminations_page.dart';
+import '../../features/eos/presentation/pages/eos_calculate_page.dart';
+import '../../features/eos/presentation/pages/eos_termination_details_page.dart';
+import '../../features/attendance_excuses/presentation/pages/excuses_page.dart';
+import '../../features/attendance_excuses/presentation/bloc/excuses_bloc.dart';
+import '../../features/holidays/presentation/pages/holidays_page.dart';
+import '../../features/holidays/presentation/bloc/holidays_bloc.dart';
+import '../../features/loan_payments/presentation/pages/loan_payments_page.dart';
+import '../../features/loan_payments/presentation/bloc/loan_payments_bloc.dart';
+import '../../features/retro_pay/presentation/pages/retro_pay_page.dart';
+import '../../features/retro_pay/presentation/bloc/retro_pay_bloc.dart';
+import '../di/injection.dart';
+import '../../features/expense_claims/presentation/pages/expense_claims_page.dart';
+import '../../features/expense_claims/presentation/bloc/expense_claims_bloc.dart';
+import '../../features/timesheets/presentation/pages/timesheets_page.dart';
+import '../../features/timesheets/presentation/bloc/timesheets_bloc.dart';
+import '../../features/kpi/presentation/pages/kpi_page.dart';
+import '../../features/kpi/presentation/bloc/kpi_bloc.dart';
+import '../../features/ai_chat/presentation/pages/ai_chat_page.dart';
+import '../../features/ai_chat/presentation/bloc/ai_chat_bloc.dart';
+import '../../features/location_tracking/presentation/pages/location_tracking_page.dart';
+import '../../features/location_tracking/presentation/bloc/location_tracking_bloc.dart';
+import '../../features/sales_commission/presentation/pages/sales_commission_page.dart';
+import '../../features/sales_commission/presentation/bloc/sales_commission_bloc.dart';
+import '../../features/workflows/presentation/pages/workflows_page.dart';
+import '../../features/workflows/presentation/bloc/workflows_bloc.dart';
+import '../../features/audit_logs/presentation/pages/audit_logs_page.dart';
+import '../../features/audit_logs/presentation/bloc/audit_logs_bloc.dart';
+import '../../features/custody_audit/presentation/pages/custody_audit_page.dart';
+import '../../features/custody_audit/presentation/bloc/custody_audit_bloc.dart';
+import '../../features/reports/presentation/pages/reports_page.dart';
+import '../../features/reports/presentation/bloc/reports_bloc.dart';
+import '../../features/ai_predictive/presentation/pages/ai_predictive_page.dart';
+import '../../features/ai_predictive/presentation/bloc/ai_predictive_bloc.dart';
+import '../../features/smart_policies/presentation/pages/smart_policies_page.dart';
+import '../../features/smart_policies/presentation/bloc/smart_policies_bloc.dart';
 
 class AppRouter {
   static final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -111,6 +153,11 @@ class AppRouter {
         path: '/forgot-password',
         name: 'forgot-password',
         builder: (context, state) => const ForgotPasswordPage(),
+      ),
+      GoRoute(
+        path: '/access-denied',
+        name: 'access-denied',
+        builder: (context, state) => const AccessDeniedPage(),
       ),
 
       // Main shell with bottom navigation
@@ -232,6 +279,12 @@ class AppRouter {
           GoRoute(
             path: '/disciplinary',
             name: 'disciplinary',
+            redirect: (context, state) => RouteGuard.checkAuthorization(
+              authState: context.read<AuthBloc>().state,
+              permissionsService: getPermissionsService(),
+              requiredPermissions: ['DISC_VIEW_ALL', 'DISC_HR_REVIEW'],
+              requiredRoles: ['ADMIN', 'HR'],
+            ),
             builder: (context, state) => const DisciplinaryListPage(),
             routes: [
               GoRoute(
@@ -346,6 +399,55 @@ class AppRouter {
             name: 'my-payslips',
             builder: (context, state) => const PayslipsPage(),
           ),
+          // Bank Accounts route
+          GoRoute(
+            path: '/my-bank-accounts',
+            name: 'my-bank-accounts',
+            builder: (context, state) => const MyBankAccountsPage(),
+          ),
+          // Debts route
+          GoRoute(
+            path: '/my-debts',
+            name: 'my-debts',
+            builder: (context, state) => const MyDebtsPage(),
+          ),
+          // Contracts route
+          GoRoute(
+            path: '/my-contracts',
+            name: 'my-contracts',
+            builder: (context, state) => const MyContractsPage(),
+          ),
+          // EOS - End of Service routes (HR/Admin)
+          GoRoute(
+            path: '/eos',
+            name: 'eos-terminations',
+            redirect: (context, state) => RouteGuard.checkAuthorization(
+              authState: context.read<AuthBloc>().state,
+              permissionsService: getPermissionsService(),
+              requiredRoles: ['ADMIN', 'HR'],
+            ),
+            builder: (context, state) => const EosTerminationsPage(),
+            routes: [
+              GoRoute(
+                path: 'calculate',
+                name: 'eos-calculate',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) {
+                  final userId = state.uri.queryParameters['userId'];
+                  return EosCalculatePage(preselectedUserId: userId);
+                },
+              ),
+              GoRoute(
+                path: 'details/:id',
+                name: 'eos-details',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) {
+                  final id = state.pathParameters['id']!;
+                  return EosTerminationDetailsPage(terminationId: id);
+                },
+              ),
+            ],
+          ),
         ],
       ),
       // Custody sub-routes (outside shell for full screen)
@@ -381,6 +483,138 @@ class AppRouter {
           final post = state.extra as Post;
           return PostDetailPage(post: post);
         },
+      ),
+      // ===== Phase 1 Features =====
+      GoRoute(
+        path: '/excuses',
+        name: 'excuses',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<ExcusesBloc>(),
+          child: const ExcusesPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/holidays',
+        name: 'holidays',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<HolidaysBloc>(),
+          child: const HolidaysPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/loan-payments',
+        name: 'loan-payments',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<LoanPaymentsBloc>(),
+          child: const LoanPaymentsPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/retro-pay',
+        name: 'retro-pay',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<RetroPayBloc>(),
+          child: const RetroPayPage(),
+        ),
+      ),
+      // ===== Phase 2 Features =====
+      GoRoute(
+        path: '/expense-claims',
+        name: 'expense-claims',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<ExpenseClaimsBloc>(),
+          child: const ExpenseClaimsPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/timesheets',
+        name: 'timesheets',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<TimesheetsBloc>(),
+          child: const TimesheetsPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/kpi',
+        name: 'kpi',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<KpiBloc>(),
+          child: const KpiPage(),
+        ),
+      ),
+      // ===== Phase 3 Features =====
+      GoRoute(
+        path: '/ai-chat',
+        name: 'ai-chat',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<AiChatBloc>(),
+          child: const AiChatPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/location-tracking',
+        name: 'location-tracking',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<LocationTrackingBloc>(),
+          child: const LocationTrackingPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/sales-commission',
+        name: 'sales-commission',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<SalesCommissionBloc>(),
+          child: const SalesCommissionPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/workflows',
+        name: 'workflows',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<WorkflowsBloc>(),
+          child: const WorkflowsPage(),
+        ),
+      ),
+      // ===== Phase 4 Features =====
+      GoRoute(
+        path: '/audit-logs',
+        name: 'audit-logs',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<AuditLogsBloc>(),
+          child: const AuditLogsPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/custody-audit',
+        name: 'custody-audit',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<CustodyAuditBloc>(),
+          child: const CustodyAuditPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/reports',
+        name: 'reports',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<ReportsBloc>(),
+          child: const ReportsPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/ai-predictive',
+        name: 'ai-predictive',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<AiPredictiveBloc>(),
+          child: const AiPredictivePage(),
+        ),
+      ),
+      GoRoute(
+        path: '/smart-policies',
+        name: 'smart-policies',
+        builder: (context, state) => BlocProvider(
+          create: (_) => getIt<SmartPoliciesBloc>(),
+          child: const SmartPoliciesPage(),
+        ),
       ),
     ],
     errorBuilder: (context, state) => Scaffold(

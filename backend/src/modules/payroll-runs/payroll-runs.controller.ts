@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Patch, Query, UseGuards, Request, Res, Header } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Patch, Query, UseGuards, Request, Res, Header, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Response } from 'express';
 import { PayrollRunsService } from './payroll-runs.service';
@@ -145,7 +145,20 @@ export class PayrollRunsController {
     @Roles('ADMIN')
     @ApiOperation({ summary: 'تحميل مسير الرواتب Excel' })
     @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    async downloadExcel(@Param('id') id: string, @Res() res: Response) {
+    async downloadExcel(
+        @Param('id') id: string,
+        @CurrentUser('companyId') companyId: string,
+        @Res() res: Response,
+    ) {
+        // 🔒 Security: Verify payroll run belongs to company
+        const run = await this.prisma.payrollRun.findFirst({
+            where: { id, companyId },
+            select: { id: true },
+        });
+        if (!run) {
+            throw new NotFoundException('مسير الرواتب غير موجود');
+        }
+
         const buffer = await this.excelService.generatePayrollRunExcel(id);
         res.set({
             'Content-Disposition': `attachment; filename="payroll-${id}.xlsx"`,

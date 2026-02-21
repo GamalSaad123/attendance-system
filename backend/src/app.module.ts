@@ -83,6 +83,7 @@ import { SocialFeedModule } from './modules/social-feed/social-feed.module';
 import { CalendarEventsModule } from './modules/calendar-events/calendar-events.module';
 import { EmployeeDebtModule } from './modules/employee-debt/employee-debt.module';
 import { PayrollAdjustmentsModule } from './modules/payroll-adjustments/payroll-adjustments.module';
+import { ExpenseClaimsModule } from './modules/expense-claims/expense-claims.module';
 // import { EmployeeDebtModule } from './modules/employee-debt/employee-debt.module'; // DISABLED: Prisma schema desync
 import { SecurityModule } from './common/security/security.module';
 import { TenantInterceptor } from './common/interceptors/tenant.interceptor';
@@ -179,6 +180,7 @@ import { TenantInterceptor } from './common/interceptors/tenant.interceptor';
     EmployeeDebtModule,       // 💰 دفتر ديون الموظفين
     SecurityModule,           // 🔒 أمان المعادلات
     PayrollAdjustmentsModule, // ⚙️ تسويات الرواتب
+    ExpenseClaimsModule,      // 💳 مطالبات المصاريف (Expense Claims)
   ],
   controllers: [AppController],
   providers: [

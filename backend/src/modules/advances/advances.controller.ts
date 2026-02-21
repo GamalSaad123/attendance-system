@@ -168,7 +168,8 @@ export class AdvancesController {
     @ApiOperation({ summary: 'تفاصيل طلب سلفة' })
     @ApiResponse({ status: 200, description: 'تفاصيل الطلب' })
     async getRequestDetails(@Param('id') id: string, @Request() req: any) {
-        return this.advancesService.getRequestDetails(id, req['tenantId']);
+        // 🔒 Security: Pass requesterId for authorization check
+        return this.advancesService.getRequestDetails(id, req.user.companyId, req.user.id);
     }
 
     // ==================== السلف السابقة للموظف (لـ HR) ====================
